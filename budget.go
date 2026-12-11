@@ -253,6 +253,19 @@ func newBudgetForm() *BudgetEditForm {
 	}
 }
 
+// checkBudgetTypUnik ger fel om någon annan budgetpost än den med löpnr
+// lopnr redan har Typ typ. Ange lopnr -1 för en ny post.
+func checkBudgetTypUnik(ctx context.Context, db *sql.DB, typ string, lopnr int) error {
+	var antal int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM Budget WHERE Typ = ? AND Löpnr <> ?`, typ, lopnr).Scan(&antal); err != nil {
+		return fmt.Errorf("kunde inte läsa budgettabellen: %w", err)
+	}
+	if antal > 0 {
+		return fmt.Errorf("det finns redan en budgetpost %s", typ)
+	}
+	return nil
+}
+
 // addBudget lägger till en ny budgetpost. Typ måste vara unik, eftersom
 // budgeten slås upp på Typ (t.ex. i Årsresultat och Årsskiftesrutin).
 func addBudget(req *http.Request, db *sql.DB) (string, error) {
@@ -267,12 +280,8 @@ func addBudget(req *http.Request, db *sql.DB) (string, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	var antal int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM Budget WHERE Typ = ?`, v.Typ).Scan(&antal); err != nil {
-		return "", fmt.Errorf("kunde inte läsa budgettabellen: %w", err)
-	}
-	if antal > 0 {
-		return "", fmt.Errorf("budgetposten lades inte till: det finns redan en budgetpost %s", v.Typ)
+	if err := checkBudgetTypUnik(ctx, db, v.Typ, -1); err != nil {
+		return "", fmt.Errorf("budgetposten lades inte till: %w", err)
 	}
 
 	args := []any{v.Typ, v.Inkomst, v.HurOfta, v.StartManad}
@@ -305,6 +314,10 @@ func updateBudget(lopnr int, req *http.Request, db *sql.DB) (string, error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
+	if err := checkBudgetTypUnik(ctx, db, v.Typ, lopnr); err != nil {
+		return "", fmt.Errorf("budgetposten uppdaterades inte: %w", err)
+	}
 
 	args := []any{v.Typ, v.Inkomst, v.HurOfta, v.StartManad}
 	for _, b := range v.Belopp {
@@ -393,6 +406,9 @@ func hanteraBudget(w http.ResponseWriter, req *http.Request) {
 			if err != nil {
 				log.Printf("budget: update lopnr=%d: %v", lopnr, err)
 				page.ErrorMessage = err.Error()
+				editForm = budgetFormFromRequest(req)
+				editForm.Lopnr = lopnr
+				editForm.Kontrollnr = req.FormValue("Kontrollnr")
 			} else {
 				page.UpdateMessage = msg
 			}

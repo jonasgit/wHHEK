@@ -5,6 +5,7 @@ package main
 import (
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -159,5 +160,36 @@ func TestBudgetNyPost(t *testing.T) {
 	}
 	if got := antalBudgetposter(db); got != före+1 {
 		t.Errorf("antal budgetposter %d efter felaktiga försök, förväntade %d", got, före+1)
+	}
+}
+
+// Använder globala db: inte parallell.
+func TestBudgetRedigeraDubblett(t *testing.T) {
+	keepGlobals(t)
+	db = newTestDB(t, "bdg4")
+	var lopnr int
+	if err := db.QueryRow("SELECT Löpnr FROM Budget WHERE Typ = 'Bil'").Scan(&lopnr); err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"action": {"update"}, "lopnr": {strconv.Itoa(lopnr)}, "Typ": {"Livsmedel"}, "Inkomst": {"N"},
+		"HurOfta": {"1"}, "StartMånad": {"1"}, "Jan": {"123"}}
+
+	// Byta namn till en annan posts Typ: fel, formuläret visas igen.
+	body := postBudget(t, form)
+	if !strings.Contains(body, "finns redan en budgetpost Livsmedel") || !strings.Contains(body, `value="update"`) || !strings.Contains(body, `value="123"`) {
+		t.Errorf("förväntade fel om dubblett med formuläret kvar: %s", body)
+	}
+	var antal int
+	if err := db.QueryRow("SELECT COUNT(*) FROM Budget WHERE Typ = 'Bil'").Scan(&antal); err != nil || antal != 1 {
+		t.Errorf("Bil ska finnas kvar: %d %v", antal, err)
+	}
+
+	// Behålla sin egen Typ går bra.
+	form.Set("Typ", "Bil")
+	if body := postBudget(t, form); !strings.Contains(body, "Budgetpost Bil uppdaterad.") {
+		t.Errorf("uppdatering med samma Typ misslyckades: %s", body)
+	}
+	if got := getKatYearSum(db, "Bil"); !got.Equal(decimal.RequireFromString("123")) {
+		t.Errorf("årssumma Bil %s, förväntade 123", got)
 	}
 }
