@@ -1,5 +1,5 @@
 <!-- //-*- coding: utf-8 -*- -->
-<p>Redigera fast inkomst</p>
+<p>{{if .Ny}}Ny fast inkomst{{else}}Redigera fast inkomst{{end}}</p>
 
 <form method="POST" action="/editfastink">
 <!--  <label for="fromAcc">Från konto:</label>
@@ -40,8 +40,18 @@
   </select>
   <label for="amount">Summa:</label>
   <input type="text" id="amount" name="amount" value="{{.Transaktion.Belopp}}" >
+  {{if .Ny}}
+  <label for="budget">Uppdatera budget:</label>
+  <input type="checkbox" id="budget" name="budget" value="J" {{if .UppdateraBudget}}checked{{end}}
+         title="Lägg beloppet till budgetposten med samma namn, från startmånaden och varje period till och med december">
+  {{end}}
+  {{if .Ny}}
+  <input type="hidden" id="action" name="action" value="add">
+  <input type="submit" value="Lägg till">
+  {{else}}
   <input type="hidden" id="lopnr" name="lopnr" value="{{.Transaktion.Löpnr}}">
   <input type="hidden" id="action" name="action" value="update">
   <input type="submit" value="Uppdatera">
+  {{end}}
 </form>
 <p>

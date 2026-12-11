@@ -405,10 +405,13 @@ func TestFastaPerioderSomHemeko(t *testing.T) {
 			t.Errorf("nextFixedDate(2021-01-31, %q) = %q, %v; förväntade %q", tc.hurofta, got, err, tc.want)
 		}
 	}
-	if got := periodNames(false); strings.Contains(strings.Join(got, ","), "vecka") {
-		t.Errorf("veckovis ska bara finnas för överföringar: %v", got)
+	if got := periodNames(fixedUtgift); strings.Contains(strings.Join(got, ","), "vecka") {
+		t.Errorf("veckovis ska inte finnas för utgifter: %v", got)
 	}
-	if got := periodOptions("Månadsvis", false); got[0] != "Månadsvis" {
+	if got := strings.Join(periodNames(fixedInkomst), ","); !strings.Contains(got, "Varannan vecka") || strings.Contains(got, "Varje vecka") {
+		t.Errorf("inkomster ska ha varannan vecka men inte varje vecka: %v", got)
+	}
+	if got := periodOptions("Månadsvis", fixedUtgift); got[0] != "Månadsvis" {
 		t.Errorf("okänt sparat värde ska visas först: %v", got)
 	}
 }

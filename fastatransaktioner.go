@@ -99,15 +99,18 @@ func normalizePeriod(hurofta string) (string, int, int, error) {
 		}
 	}
 	return "", 0, 0, fmt.Errorf("okänd periodicitet '%s' (giltiga: %s)", hurofta,
-		strings.Join(periodNames(true), ", "))
+		strings.Join(periodNames(""), ", "))
 }
 
-// periodNames är periodiciteterna som går att välja, som i Hogia Hemekonomi:
-// veckovis bara för överföringar.
-func periodNames(veckor bool) []string {
+// periodNames är periodiciteterna som går att välja för sorten kind, som i Hogia
+// Hemekonomi: veckovis för överföringar, varannan vecka även för inkomster och
+// bara månadsvis eller glesare för utgifter. Tom kind ger alla.
+func periodNames(kind string) []string {
 	var names []string
 	for _, p := range fixedPeriods {
-		if p.veckor == 0 || veckor {
+		ok := p.veckor == 0 || kind == "" || kind == fixedÖverföring ||
+			(kind == fixedInkomst && p.veckor == 2)
+		if ok {
 			names = append(names, p.names[0])
 		}
 	}
@@ -116,8 +119,8 @@ func periodNames(veckor bool) []string {
 
 // periodOptions är valen i formuläret. Ett sparat värde som inte finns i listan
 // läggs först så att det inte ändras utan att användaren väljer om.
-func periodOptions(current string, veckor bool) []string {
-	names := periodNames(veckor)
+func periodOptions(current string, kind string) []string {
+	names := periodNames(kind)
 	for _, n := range names {
 		if n == current {
 			return names

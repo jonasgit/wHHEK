@@ -95,10 +95,12 @@ func editfastovfHTML(w http.ResponseWriter, req *http.Request) {
 	}
 	_ = t.Execute(w, data)
 
-	if msg := r_e_fastovf(req, db); msg != "" {
-		writeMessage(w, msg)
+	if !fastSidor[fixedÖverföring].hanteraNyOchTaBort(w, req, db) {
+		if msg := r_e_fastovf(req, db); msg != "" {
+			writeMessage(w, msg)
+		}
+		editfastovf(w, req, db)
 	}
-	editfastovf(w, req, db)
 
 	showFastOvf(w, db)
 
@@ -137,79 +139,7 @@ func skapaFastOverforing(db *sql.DB, franKonto string, tillKonto string, vem str
 var htmlfasta6ovf string
 
 func editfastovf(w http.ResponseWriter, req *http.Request, db *sql.DB) {
-	log.Println("editfastovf start")
-	if !parseFormOrFail(w, req) {
-		return
-	}
-
-	transtyp := req.FormValue("transtyp")
-	log.Println("Val: ", transtyp, getCurrentFuncName())
-
-	if transtyp == "FastTrans" {
-		transidnum, err := fixedTransID(req, "transid")
-		if err != nil {
-			writeMessage(w, "Ogiltig transaktion: "+err.Error()+".")
-			return
-		}
-
-		var FrånKonto []byte  // size 40
-		var TillKonto []byte  // size 40
-		var Belopp []byte     // BCD / Decimal Precision 19
-		var Datum []byte      // size 10
-		var HurOfta []byte    // size 15
-		var Vad []byte        // size 40
-		var Vem []byte        // size 40
-		var Löpnr []byte      // Autoinc Primary Key, index
-		var Kontrollnr []byte // Borde vara?Integer
-		var TillDatum []byte  // size 10
-		var Rakning []byte    // size 1
-
-		var transaktion transType
-
-		err = db.QueryRow("SELECT FrånKonto,TillKonto,Belopp,Datum,HurOfta,Vad,Vem,Löpnr,Kontrollnr,TillDatum,Rakning FROM Överföringar WHERE Löpnr = ?", transidnum).Scan(&FrånKonto, &TillKonto, &Belopp, &Datum, &HurOfta, &Vad, &Vem, &Löpnr, &Kontrollnr, &TillDatum, &Rakning)
-
-		if err != nil {
-			log.Println("Hittade inte fast transaktion ", transidnum, ": ", err)
-			writeMessage(w, "Den fasta transaktionen hittades inte.")
-			return
-		}
-
-		transaktion.Löpnr = toUtf8(Löpnr)
-		transaktion.FranKonto = toUtf8(FrånKonto)
-		transaktion.TillKonto = toUtf8(TillKonto)
-		transaktion.Belopp = toUtf8(Belopp)
-		transaktion.Datum = toUtf8(Datum)
-		transaktion.HurOfta = toUtf8(HurOfta)
-		transaktion.Vad = toUtf8(Vad)
-		transaktion.Vem = toUtf8(Vem)
-		transaktion.Kontrollnr = toUtf8(Kontrollnr)
-		transaktion.TillDatum = toUtf8(TillDatum)
-		transaktion.Rakning = toUtf8(Rakning)
-
-		kontonamnlista := getAccNames()
-		platserlista := getPlaceNames()
-		personerlista := getPersonNames()
-		vadinkomstlista := getTypeInNames()
-		vadutgiftlista := getTypeOutNames()
-
-		t := template.New("EditFixed6")
-		t, _ = t.Parse(htmlfasta6ovf)
-		data := Fasta6Data{
-			Transaktion:     transaktion,
-			KontonamnLista:  kontonamnlista,
-			PlatserLista:    platserlista,
-			PersonerLista:   personerlista,
-			VadInkomstLista: vadinkomstlista,
-			VadUtgiftLista:  vadutgiftlista,
-			PeriodLista:     periodOptions(transaktion.HurOfta, true),
-			Lopnr:           transidnum,
-		}
-		err = t.Execute(w, data)
-		if err != nil {
-			return
-		}
-	}
-	log.Println("editfastovf slut")
+	fastSidor[fixedÖverföring].redigera(w, req, db)
 }
 
 // r_e_fastovf hanterar formulärets action och returnerar ett meddelande att visa

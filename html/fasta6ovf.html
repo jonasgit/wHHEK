@@ -1,5 +1,5 @@
 <!-- //-*- coding: utf-8 -*- -->
-<p>Redigera fast överföring</p>
+<p>{{if .Ny}}Ny fast överföring{{else}}Redigera fast överföring{{end}}</p>
 
 <form method="POST" action="/editfastovf">
   <label for="fromAcc">Från konto:</label>
@@ -40,8 +40,13 @@
   </select>
   <label for="amount">Summa:</label>
   <input type="text" id="amount" name="amount" value="{{.Transaktion.Belopp}}" >
+  {{if .Ny}}
+  <input type="hidden" id="action" name="action" value="add">
+  <input type="submit" value="Lägg till">
+  {{else}}
   <input type="hidden" id="lopnr" name="lopnr" value="{{.Transaktion.Löpnr}}">
   <input type="hidden" id="action" name="action" value="update">
   <input type="submit" value="Uppdatera">
+  {{end}}
 </form>
 <p>

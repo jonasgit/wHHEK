@@ -34,6 +34,11 @@
         <input type="hidden" id="transid" name="transid" value="{{ .Löpnr }}">
         <input type="submit" value="Redigera">
       </form>
+      <form method="POST" action="/editfastink" onsubmit="return confirm('Är du säker på att du vill ta bort den fasta inkomsten?')">
+        <input type="hidden" name="action" value="delete">
+        <input type="hidden" name="lopnr" value="{{ .Löpnr }}">
+        <input type="submit" value="Ta bort">
+      </form>
     </td>
   </tr>
   {{end}}
