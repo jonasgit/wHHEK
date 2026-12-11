@@ -338,6 +338,7 @@ type SummaryData struct {
 	HasDB      bool
 	Pending4   int
 	Pending5   int
+	Schema     SchemaRapport
 }
 
 type sumType struct {
@@ -450,9 +451,7 @@ func checkpwd(w http.ResponseWriter, req *http.Request) {
 		formpwd := req.FormValue("pwd")
 		//log.Println("jmf %s %s", pwd, formpwd)
 		if pwd == formpwd {
-			//fmt.Fprintf(w, "OK.")
-			db = nopwDb
-			nopwDb = nil
+			aktiveraDB(nopwDb)
 			showsummary(w)
 		} else {
 			renderMain(w, "message", MessageData{Text: "Fel lösenord."})
@@ -492,14 +491,37 @@ func opendb(w http.ResponseWriter, req *http.Request) {
 		if pwd != " " {
 			renderMain(w, "password", nil)
 		} else {
-			db = nopwDb
-			nopwDb = nil
+			aktiveraDB(nopwDb)
 			showsummary(w)
 		}
 	}
 }
 
+// schemaRapport är vad kompletteraDB gjorde när databasen öppnades. Den visas
+// på startsidan tills databasen stängs.
+var schemaRapport SchemaRapport
+
+// aktiveraDB gör conn till den öppna databasen och lägger till tabeller,
+// kolumner och index som saknas.
+func aktiveraDB(conn *sql.DB) {
+	db = conn
+	nopwDb = nil
+	r, err := kompletteraDB(db, dbtype == 1)
+	if err != nil {
+		log.Println("kompletteraDB:", err)
+		r.varna("Databasen kunde inte kontrolleras: %v", err)
+	}
+	for _, m := range r.Ändringar {
+		log.Println("kompletteraDB:", m)
+	}
+	for _, m := range r.Varningar {
+		log.Println("kompletteraDB varning:", m)
+	}
+	schemaRapport = r
+}
+
 func closeDB() {
+	schemaRapport = SchemaRapport{}
 	if db != nil {
 		_ = db.Close()
 		dbtype = 0
@@ -571,6 +593,7 @@ func generateSummary(w http.ResponseWriter, req *http.Request) {
 		CurrDBName: currentDatabase,
 		CurrDate:   time.Now().Format("2006-01-02"),
 		HasDB:      db != nil,
+		Schema:     schemaRapport,
 	}
 	if db != nil {
 		data.Pending4, data.Pending5 = pendingÖverföringar(db)

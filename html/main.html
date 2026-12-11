@@ -17,6 +17,11 @@ table,th,td { border: 1px solid black ; text-align: center }
 
 Dagens datum: {{.CurrDate}}<p>
 {{if .HasDB}}
+{{with .Schema}}{{if .Ändringar}}<p>Databasen saknade delar som har lagts till:</p>
+<ul>{{range .Ändringar}}<li>{{.}}</li>{{end}}</ul>
+{{end}}{{if .Varningar}}<p style="color: red; font-weight: bold">Databasen är inte komplett:</p>
+<ul style="color: red">{{range .Varningar}}<li>{{.}}</li>{{end}}</ul>
+{{end}}{{end}}
 {{if .Pending4}}<p>{{.Pending4}} fasta transaktioner tills idag väntar på att hanteras.
   Gå till <a href="fixedtrans">Fasta transaktioner</a>.<p>
   

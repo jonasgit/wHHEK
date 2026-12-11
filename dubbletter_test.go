@@ -40,8 +40,14 @@ func TestInitiateDBIndex(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx%'`).Scan(&antal); err != nil {
 		t.Fatal(err)
 	}
-	if antal != len(sqliteIndex) {
-		t.Errorf("%d index, förväntade %d", antal, len(sqliteIndex))
+	förväntat := 0
+	for _, ix := range dbIndexLista {
+		if !(len(ix.Kolumner) == 1 && ix.Kolumner[0] == "Löpnr") {
+			förväntat++
+		}
+	}
+	if antal != förväntat {
+		t.Errorf("%d index, förväntade %d", antal, förväntat)
 	}
 
 	for _, stmt := range []string{
@@ -56,9 +62,10 @@ func TestInitiateDBIndex(t *testing.T) {
 		}
 	}
 
-	// Att köra InitiateDB två gånger ska ge fel, inte tyst lyckas.
-	if err := InitiateDB(db); err == nil {
-		t.Error("InitiateDB på befintlig databas gav inget fel")
+	// En komplett databas ska inte ändras.
+	r, err := kompletteraDB(db, false)
+	if err != nil || len(r.Ändringar) != 0 || len(r.Varningar) != 0 {
+		t.Errorf("komplett databas ändrades: %+v %v", r, err)
 	}
 }
 
