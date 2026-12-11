@@ -533,6 +533,15 @@ func addTransaktionInsättning(db *sql.DB, toacc string, date string, what strin
 	updateKontoSaldo(db, toacc, saldo)
 }
 
+// addTransaktionFastInkomst registrerar en fast inkomst med Typ "Fast Inkomst",
+// som Hogia Hemekonomi gör.
+func addTransaktionFastInkomst(db *sql.DB, toacc string, date string, what string, who string, summa decimal.Decimal, text string) {
+	addTransaktionSQL(db, "Fast Inkomst", "---", toacc, date, what, who, summa, text)
+
+	saldo := saldoKonto(db, toacc, "")
+	updateKontoSaldo(db, toacc, saldo)
+}
+
 func addTransaktionInköp(db *sql.DB, fromacc string, place string, date string, what string, who string, summa decimal.Decimal, text string, fixed bool) {
 	var transtyp = "Inköp"
 	if fixed {

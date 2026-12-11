@@ -303,16 +303,17 @@ func headers(w http.ResponseWriter, req *http.Request) {
 }
 
 func GetCountPendingÖverföringar(db *sql.DB, currDate string) int {
-	res, err := db.Query(`SELECT Datum FROM Överföringar`)
+	res, err := db.Query(`SELECT Datum, TillDatum FROM Överföringar`)
 	if err != nil {
 		log.Println("GetCountPendingÖverföringar: ", err)
 		return 0
 	}
 	defer res.Close()
 	var cnt int
-	var Datum []byte // size 10
+	var Datum []byte     // size 10
+	var TillDatum []byte // size 10
 	for res.Next() {
-		if err := res.Scan(&Datum); err == nil && fixedIsDue(toUtf8(Datum), currDate) {
+		if err := res.Scan(&Datum, &TillDatum); err == nil && fixedIsDue(toUtf8(Datum), toUtf8(TillDatum), currDate) {
 			cnt++
 		}
 	}

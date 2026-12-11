@@ -29,17 +29,17 @@ func showFastOvf(w http.ResponseWriter, db *sql.DB) {
 			log.Fatal(err)
 		}
 
-		var FrånKonto []byte // size 40
-		var TillKonto []byte // size 40
-		var Belopp []byte    // BCD / Decimal Precision 19
-		var Datum []byte     // size 10
-		var HurOfta []byte   // size 15
-		var Vad []byte       // size 40
-		var Vem []byte       // size 40
-		var Löpnr []byte     // Autoinc Primary Key, index
-		var Kontrollnr int   // Integer
-		var TillDatum []byte // size 10
-		var Rakning []byte   // size 1
+		var FrånKonto []byte  // size 40
+		var TillKonto []byte  // size 40
+		var Belopp []byte     // BCD / Decimal Precision 19
+		var Datum []byte      // size 10
+		var HurOfta []byte    // size 15
+		var Vad []byte        // size 40
+		var Vem []byte        // size 40
+		var Löpnr []byte      // Autoinc Primary Key, index
+		var Kontrollnr []byte // Long, NULL för överföringar
+		var TillDatum []byte  // size 10
+		var Rakning []byte    // size 1
 
 		var transaktioner []transType
 		var transaktion transType
@@ -55,7 +55,7 @@ func showFastOvf(w http.ResponseWriter, db *sql.DB) {
 			transaktion.HurOfta = toUtf8(HurOfta)
 			transaktion.Vad = toUtf8(Vad)
 			transaktion.Vem = toUtf8(Vem)
-			transaktion.Kontrollnr = strconv.Itoa(Kontrollnr)
+			transaktion.Kontrollnr = toUtf8(Kontrollnr)
 			transaktion.TillDatum = toUtf8(TillDatum)
 			transaktion.Rakning = toUtf8(Rakning)
 			transaktioner = append(transaktioner, transaktion)
@@ -124,7 +124,7 @@ func skapaFastOverforing(db *sql.DB, franKonto string, tillKonto string, vem str
 
 	_, err := db.ExecContext(ctx,
 		`INSERT INTO Överföringar (FrånKonto,TillKonto,Belopp,Datum,HurOfta, Vad, Vem, Kontrollnr, TillDatum, Rakning) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		franKonto, tillKonto, summa, datum, hurofta, "---", vem, 1, "---", false)
+		franKonto, tillKonto, summa, datum, hurofta, "---", vem, nil, "---", "N")
 
 	if err != nil {
 		log.Fatal(err)
@@ -201,6 +201,7 @@ func editfastovf(w http.ResponseWriter, req *http.Request, db *sql.DB) {
 			PersonerLista:   personerlista,
 			VadInkomstLista: vadinkomstlista,
 			VadUtgiftLista:  vadutgiftlista,
+			PeriodLista:     periodOptions(transaktion.HurOfta, true),
 			Lopnr:           transidnum,
 		}
 		err = t.Execute(w, data)
@@ -248,7 +249,7 @@ func updateFastOvfHTML(lopnr int, req *http.Request, db *sql.DB) error {
 		return err
 	}
 
-	err = updateFastOvfSQL(lopnr, db, f.fromAcc, f.toAcc, f.date, f.hurofta, f.tilldatum, f.who, f.amount, f.rakning)
+	err = updateFastOvfSQL(lopnr, db, f.fromAcc, f.toAcc, f.date, f.hurofta, f.who, f.amount)
 	if err != nil {
 		log.Println("Error updating fixed transfer: ", err)
 		return err
@@ -256,7 +257,7 @@ func updateFastOvfHTML(lopnr int, req *http.Request, db *sql.DB) error {
 	return nil
 }
 
-func updateFastOvfSQL(lopnr int, db *sql.DB, fromAcc string, toAcc string, date string, hurofta string, tilldatum string, who string, amount string, rakning string) error {
+func updateFastOvfSQL(lopnr int, db *sql.DB, fromAcc string, toAcc string, date string, hurofta string, who string, amount string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -267,25 +268,23 @@ func updateFastOvfSQL(lopnr int, db *sql.DB, fromAcc string, toAcc string, date 
 		return err
 	}
 
-	// empty string is not allowed in MDB
-	if len(rakning) < 1 {
-		rakning = " "
-	}
 	_, err = db.ExecContext(ctx,
-		`UPDATE Överföringar SET FrånKonto = ?, TillKonto = ?, Datum = ?, HurOfta = ?, TillDatum = ?, Vad = ?, Vem = ?, Belopp = ?, Rakning = ? WHERE (Löpnr=?)`,
+		`UPDATE Överföringar SET FrånKonto = ?, TillKonto = ?, Datum = ?, HurOfta = ?, Vad = ?, Vem = ?, Belopp = ?, Rakning = ?, Kontrollnr = NULL WHERE (Löpnr=?)`,
 		fromAcc,
 		toAcc,
 		date,
 		hurofta,
-		tilldatum,
 		"---",
 		who,
 		AmountStr2DBStr(amount),
-		rakning,
+		// Hogia Hemekonomi registrerar bara rader med Rakning N (eller J för räkningar).
+		// TillDatum (slutdatum) finns bara för fasta utgifter och lämnas orört.
+		// Kontrollnr NULL är det som gör raden till en överföring i Hogia Hemekonomi.
+		"N",
 		lopnr)
 
 	if err != nil {
-		log.Fatal(err)
+		log.Println("Kunde inte spara den fasta transaktionen:", err)
 	}
 	return err
 }

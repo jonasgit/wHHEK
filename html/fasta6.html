@@ -1,13 +1,12 @@
 <!-- //-*- coding: utf-8 -*- -->
 <p>Redigera fast utgift</p>
 
-<form hx-post="/r/e/fastutg" hx-target="#edit_trans-div" hx-swap="innerHTML">
+<form method="POST" action="/editfastutg">
   <label for="fromAcc">Från konto:</label>
   <select name="fromAcc" id="fromAcc">
     {{range .KontonamnLista}}
     <option {{ if eq . $.Transaktion.FranKonto }}selected{{ end }} value="{{.}}">{{.}}</option>
     {{end}}
-    autofocus
   </select>
   <label for="toAcc">Till plats:</label>
   <select name="toAcc" id="toAcc">
@@ -18,9 +17,13 @@
   <label for="date">Datum:</label>
   <input type="date" id="date" name="date" value="{{.Transaktion.Datum}}" title="Datum">
   <label for="hurofta">Hur ofta:</label>
-  <input type="text" id="hurofta" name="hurofta" value="{{.Transaktion.HurOfta}}" >
-  <label for="tilldatum">Till datum:</label>
-  <input type="text" id="tilldatum" name="tilldatum" value="{{.Transaktion.TillDatum}}" >
+  <select name="hurofta" id="hurofta">
+    {{range .PeriodLista}}
+    <option {{ if eq . $.Transaktion.HurOfta }}selected{{ end }} value="{{.}}">{{.}}</option>
+    {{end}}
+  </select>
+  <label for="tilldatum">Till datum (tomt eller --- om den inte upphör):</label>
+  <input type="text" id="tilldatum" name="tilldatum" value="{{.Transaktion.TillDatum}}" placeholder="ÅÅÅÅ-MM-DD">
   <label for="what">Vad:</label>
   <select name="what" id="what">
     {{range .VadUtgiftLista}}
@@ -35,8 +38,11 @@
   </select>
   <label for="amount">Summa:</label>
   <input type="text" id="amount" name="amount" value="{{.Transaktion.Belopp}}" >
-  <label for="rakning">Räkning:</label>
-  <input type="text" id="rakning" name="rakning" value="{{.Transaktion.Rakning}}" >
+  <label for="rakning">Överförs till:</label>
+  <select name="rakning" id="rakning">
+    <option {{ if eq .Transaktion.Rakning "J" "j" }}selected{{ end }} value="J">Räkningar</option>
+    <option {{ if eq .Transaktion.Rakning "N" "n" }}selected{{ end }} value="N">Registrera</option>
+  </select>
   <input type="hidden" id="lopnr" name="lopnr" value="{{.Transaktion.Löpnr}}">
   <input type="hidden" id="action" name="action" value="update">
   <input type="submit" value="Uppdatera">

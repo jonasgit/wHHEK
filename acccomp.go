@@ -199,7 +199,7 @@ func amountEquals(dbrad transaction, amount decimal.Decimal, kontonamn string, f
 	if dbrad.tType == "Fast Utgift" {
 		return dbrad.amount.Equal(amount.Neg())
 	}
-	if dbrad.tType == "Insättning" {
+	if dbrad.tType == "Insättning" || dbrad.tType == "Fast Inkomst" {
 		return dbrad.amount.Equal(amount)
 	}
 	if (dbrad.tType == "Överföring") && (dbrad.fromAcc == kontonamn) {

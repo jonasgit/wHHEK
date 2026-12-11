@@ -3,7 +3,9 @@
 package main
 
 import (
+	"database/sql"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -292,7 +294,7 @@ func TestUpdateFastUtgNormaliserar(t *testing.T) {
 	_ = skapaPlats(db, "Mack", "", false, "")
 	_ = skapaFastUtgift(db, "Bil", "Plånboken", "Gemensamt", "Mack", decimal.NewFromInt(1), "2021-01-31", "Varje månad")
 
-	if err := updateFastUtgSQL(1, db, "Plånboken", "Mack", "2021-3-5", "varje kvartal", "", "Bil", "Gemensamt", "1", ""); err != nil {
+	if err := updateFastUtgSQL(1, db, "Plånboken", "Mack", "2021-3-5", "varje kvartal", "", "Bil", "Gemensamt", "1", "N"); err != nil {
 		t.Fatal(err)
 	}
 	var datum, hurofta string
@@ -301,7 +303,7 @@ func TestUpdateFastUtgNormaliserar(t *testing.T) {
 		t.Errorf("förväntade 2021-03-05 / Varje kvartal, fick %q / %q", datum, hurofta)
 	}
 
-	if err := updateFastUtgSQL(1, db, "Plånboken", "Mack", "2021-03-05", "Månadsvis", "", "Bil", "Gemensamt", "1", ""); err == nil {
+	if err := updateFastUtgSQL(1, db, "Plånboken", "Mack", "2021-03-05", "Månadsvis", "", "Bil", "Gemensamt", "1", "N"); err == nil {
 		t.Error("förväntade fel för okänd periodicitet")
 	}
 	_ = db.QueryRow("SELECT HurOfta FROM Överföringar WHERE Löpnr = 1").Scan(&hurofta)
@@ -323,7 +325,7 @@ func TestFixedIsDue(t *testing.T) {
 		{"2027-1-5", false},
 		{"---", true}, // ogiltigt: visas så att det kan rättas
 	} {
-		if got := fixedIsDue(tc.datum, "2026-11-09"); got != tc.want {
+		if got := fixedIsDue(tc.datum, "---", "2026-11-09"); got != tc.want {
 			t.Errorf("fixedIsDue(%q) = %v, förväntade %v", tc.datum, got, tc.want)
 		}
 	}
@@ -386,5 +388,222 @@ func TestRegistreraFastTransaktionHTML(t *testing.T) {
 	registreraFastTransaktionHTML(rec, 1, nil)
 	if body := rec.Body.String(); !strings.Contains(body, "No database open") {
 		t.Errorf("fel utskrift utan databas: %q", body)
+	}
+}
+
+// Hogia Hemekonomi har även Varje vecka och Varje tertial.
+func TestFastaPerioderSomHemeko(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ hurofta, want string }{
+		{"Varje vecka", "2021-02-07"},
+		{"Varannan vecka", "2021-02-14"},
+		{"Varje tertial", "2021-05-31"},
+		{"varje tertial", "2021-05-31"},
+	} {
+		got, err := nextFixedDate("2021-01-31", tc.hurofta)
+		if err != nil || got != tc.want {
+			t.Errorf("nextFixedDate(2021-01-31, %q) = %q, %v; förväntade %q", tc.hurofta, got, err, tc.want)
+		}
+	}
+	if got := periodNames(false); strings.Contains(strings.Join(got, ","), "vecka") {
+		t.Errorf("veckovis ska bara finnas för överföringar: %v", got)
+	}
+	if got := periodOptions("Månadsvis", false); got[0] != "Månadsvis" {
+		t.Errorf("okänt sparat värde ska visas först: %v", got)
+	}
+}
+
+// En fast utgift som passerat sitt slutdatum (TillDatum) ska inte registreras.
+func TestFastTransaktionTillDatum(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t, "ftrslut")
+	_ = skapaPlats(db, "Mack", "", false, "")
+	_ = skapaFastUtgift(db, "Bil", "Plånboken", "Gemensamt", "Mack", decimal.NewFromInt(1), "2021-01-31", "Varje månad")
+	if _, err := db.Exec("UPDATE Överföringar SET TillDatum = '2021-02-28' WHERE Löpnr = 1"); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []bool{true, true, false} {
+		if n := GetCountPendingÖverföringar(db, "2021-12-31"); (n == 1) != want {
+			t.Errorf("varv %d: väntande %d, förväntade %v", i, n, want)
+		}
+		err := registreraFastTransaktion(db, 1)
+		if (err == nil) != want {
+			t.Errorf("varv %d: registrering gav %v, förväntade lyckad=%v", i, err, want)
+		}
+	}
+	if n := antalTransaktioner(db); n != 2 {
+		t.Errorf("förväntade 2 registrerade transaktioner, fick %d", n)
+	}
+	if fixedEnded("2021-03-31", "---") || fixedEnded("2021-03-31", "") {
+		t.Error("--- och tomt betyder inget slutdatum")
+	}
+}
+
+// Fasta inkomster registreras med Typ "Fast Inkomst" som i Hogia Hemekonomi, och
+// räkningar (Rakning J) som vanliga fasta utgifter.
+func TestFastTransaktionTyper(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t, "ftrtyp")
+	_ = skapaPlats(db, "Mack", "", false, "")
+	_ = skapaFastInkomst(db, "Lön", "Plånboken", "Gemensamt", "---", decimal.NewFromInt(100), "2021-01-25", "Varje månad")
+	_ = skapaFastUtgift(db, "Bil", "Plånboken", "Gemensamt", "Mack", decimal.NewFromInt(1), "2021-01-31", "Varje månad")
+	_, _ = db.Exec("UPDATE Överföringar SET Rakning = 'J' WHERE Löpnr = 2")
+	for id, want := range map[int]string{1: "Fast Inkomst", 2: "Fast Utgift"} {
+		if err := registreraFastTransaktion(db, id); err != nil {
+			t.Fatal(err)
+		}
+		var typ string
+		_ = db.QueryRow("SELECT Typ FROM Transaktioner ORDER BY Löpnr DESC").Scan(&typ)
+		if typ != want {
+			t.Errorf("#%d registrerades som %q, förväntade %q", id, typ, want)
+		}
+	}
+	if s := saldoKonto(db, "Plånboken", ""); !s.Equal(decimal.NewFromInt(99)) {
+		t.Errorf("saldo %v, förväntade 99", s)
+	}
+
+	rec := httptest.NewRecorder()
+	showFastaTransaktioner(rec, db, true)
+	body := rec.Body.String()
+	for _, want := range []string{`action="/editfastink"`, `action="/editfastutg"`, "Fast Utgift (räkning)"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("saknar %q i listan: %q", want, body)
+		}
+	}
+}
+
+// Ändring av fast inkomst och överföring ska inte röra TillDatum och sätta Rakning N.
+// Fast utgift måste ha Rakning J eller N och tomt TillDatum blir "---".
+func TestUpdateFastaRakningTillDatum(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t, "ftrupd")
+	_ = skapaPlats(db, "Mack", "", false, "")
+	_ = skapaFastInkomst(db, "Lön", "Plånboken", "Gemensamt", "---", decimal.NewFromInt(100), "2021-01-25", "Varje månad")
+	_ = skapaFastOverforing(db, "Plånboken", "Sparkonto", "Gemensamt", decimal.NewFromInt(5), "2021-01-25", "Varje vecka")
+	_ = skapaFastUtgift(db, "Bil", "Plånboken", "Gemensamt", "Mack", decimal.NewFromInt(1), "2021-01-31", "Varje månad")
+
+	if err := updateFastInkSQL(1, db, "Plånboken", "2021-02-25", "Varje tertial", "Lön", "Gemensamt", "200"); err != nil {
+		t.Fatal(err)
+	}
+	if err := updateFastOvfSQL(2, db, "Plånboken", "Sparkonto", "2021-02-01", "Varje vecka", "Gemensamt", "6"); err != nil {
+		t.Fatal(err)
+	}
+	for id := 1; id <= 2; id++ {
+		var tilldatum, rakning string
+		_ = db.QueryRow("SELECT TillDatum, Rakning FROM Överföringar WHERE Löpnr = ?", id).Scan(&tilldatum, &rakning)
+		if tilldatum != "---" || rakning != "N" {
+			t.Errorf("#%d: TillDatum %q Rakning %q, förväntade --- och N", id, tilldatum, rakning)
+		}
+	}
+
+	if err := updateFastUtgSQL(3, db, "Plånboken", "Mack", "2021-01-31", "Varje månad", "", "Bil", "Gemensamt", "1", " "); err == nil {
+		t.Error("förväntade fel när Rakning saknas")
+	}
+	if err := updateFastUtgSQL(3, db, "Plånboken", "Mack", "2021-01-31", "Varje månad", "", "Bil", "Gemensamt", "1", "j"); err != nil {
+		t.Fatal(err)
+	}
+	var tilldatum, rakning string
+	_ = db.QueryRow("SELECT TillDatum, Rakning FROM Överföringar WHERE Löpnr = 3").Scan(&tilldatum, &rakning)
+	if tilldatum != "---" || rakning != "J" {
+		t.Errorf("TillDatum %q Rakning %q, förväntade --- och J", tilldatum, rakning)
+	}
+}
+
+// Formulären för fasta transaktioner skickas till sidan själv, som sparar ändringen.
+// Använder globala db: inte parallell.
+func TestEditFastInkFormular(t *testing.T) {
+	keepGlobals(t)
+	db = newTestDB(t, "ftrform")
+	_ = skapaFastInkomst(db, "Lön", "Plånboken", "Gemensamt", "---", decimal.NewFromInt(100), "2021-01-25", "Varje månad")
+
+	req := httptest.NewRequest("POST", "/editfastink", strings.NewReader("transtyp=FastTrans&transid=1"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	editfastink(rec, req, db)
+	body := rec.Body.String()
+	for _, want := range []string{`action="/editfastink"`, `<option selected value="Varje månad">`, `value="Varje tertial"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("saknar %q i formuläret: %q", want, body)
+		}
+	}
+	if strings.Contains(body, "Varje vecka") || strings.Contains(body, "rakning") {
+		t.Errorf("inkomst ska inte ha veckovis eller räkning: %q", body)
+	}
+
+	form := "toAcc=Plånboken&date=2021-03-25&hurofta=Varje+kvartal&what=Lön&who=Gemensamt&amount=150&lopnr=1&action=update"
+	req = httptest.NewRequest("POST", "/editfastink", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if msg := r_e_fastink(req, db); msg != "" {
+		t.Fatal(msg)
+	}
+	ft := hämtaFastTransaktion(db, 1)
+	if ft.HurOfta != "Varje kvartal" || ft.fromAcc != "---" {
+		t.Errorf("sparades inte rätt: %+v", ft)
+	}
+}
+
+// Hogia Hemekonomi känner igen en fast överföring på att Kontrollnr är NULL, och
+// numrerar fasta inkomster och utgifter i följd (testat i Hemeko.exe).
+func TestFastaKontrollnrSomHemeko(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t, "ftrkontr")
+	_ = skapaPlats(db, "Mack", "", false, "")
+	if err := skapaFastInkomst(db, "Lön", "Plånboken", "Gemensamt", "---", decimal.NewFromInt(100), "2021-01-25", "Varje månad"); err != nil {
+		t.Fatal(err)
+	}
+	if err := skapaFastOverforing(db, "Plånboken", "Sparkonto", "Gemensamt", decimal.NewFromInt(5), "2021-01-25", "Varje månad"); err != nil {
+		t.Fatal(err)
+	}
+	if err := skapaFastUtgift(db, "Bil", "Plånboken", "Gemensamt", "Mack", decimal.NewFromInt(1), "2021-01-31", "Varje månad"); err != nil {
+		t.Fatal(err)
+	}
+	// En gammal överföring från wHHEK med Kontrollnr 1 rättas när den sparas.
+	if _, err := db.Exec("UPDATE Överföringar SET Kontrollnr = 1 WHERE Löpnr = 2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := updateFastOvfSQL(2, db, "Plånboken", "Sparkonto", "2021-01-25", "Varje månad", "Gemensamt", "5"); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[int]string{1: "1", 2: "NULL", 3: "2"} {
+		var k sql.NullInt64
+		if err := db.QueryRow("SELECT Kontrollnr FROM Överföringar WHERE Löpnr = ?", id).Scan(&k); err != nil {
+			t.Fatal(err)
+		}
+		got := "NULL"
+		if k.Valid {
+			got = strconv.FormatInt(k.Int64, 10)
+		}
+		if got != want {
+			t.Errorf("#%d: Kontrollnr %s, förväntade %s", id, got, want)
+		}
+	}
+}
+
+// En rad med Kontrollnr NULL (överföring från Hogia Hemekonomi) får inte göra att
+// TillDatum och Rakning läses fel för raden, och en rad efter den med passerat
+// slutdatum ska inte visas som att den ska registreras.
+func TestFastaKontrollnrNullLasesRatt(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t, "ftrnull")
+	_ = skapaPlats(db, "Mack", "", false, "")
+	_ = skapaFastUtgift(db, "TV", "Plånboken", "Gemensamt", "Mack", decimal.NewFromInt(1), "2021-01-31", "Varje månad")
+	_ = skapaFastOverforing(db, "Plånboken", "Sparkonto", "Gemensamt", decimal.NewFromInt(5), "2021-01-25", "Varje månad")
+	_ = skapaFastUtgift(db, "Bil", "Plånboken", "Gemensamt", "Mack", decimal.NewFromInt(1), "2021-01-31", "Varje månad")
+	if _, err := db.Exec("UPDATE Överföringar SET TillDatum = '2020-12-31', Rakning = 'J' WHERE Löpnr = 1"); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	showFastaTransaktioner(rec, db, true)
+	body := rec.Body.String()
+	if strings.Count(body, "2020-12-31") != 1 || strings.Count(body, "(räkning)") != 1 {
+		t.Errorf("TillDatum/Rakning från rad 1 följer med till andra rader: %q", body)
+	}
+	if n := GetCountPendingÖverföringar(db, "2021-02-01"); n != 2 {
+		t.Errorf("förväntade 2 att registrera, fick %d", n)
+	}
+	ft := hämtaFastTransaktion(db, 2)
+	if ft.vernum != 0 || ft.toAcc != "Sparkonto" {
+		t.Errorf("fel vid läsning av överföring: %+v", ft)
 	}
 }

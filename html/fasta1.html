@@ -8,6 +8,7 @@
 <table style="width:100%">
   <tr>
     <th>Löpnr</th>
+    <th>Sort</th>
     <th>Frånkonto</th>
     <th>Tillkonto/Plats</th>
     <th>Belopp</th>
@@ -24,6 +25,7 @@
   {{range .Transaktioner}}
   <tr>
     <td>{{ .Löpnr }}</td>
+    <td>{{ .Sort }}</td>
     <td>{{ .FranKonto }}</td>
     <td>{{ .TillKonto }}</td>
     <td>{{ .Belopp }}</td>
@@ -36,7 +38,7 @@
     <td>{{ .Rakning }}</td>
     <td>
       {{if $.TypeEdit}}
-      <form method="POST" action="/editfixedtrans">
+      <form method="POST" action="{{ .EditURL }}">
         <input type="hidden" id="transtyp" name="transtyp" value="FastTrans">
         <input type="hidden" id="transid" name="transid" value="{{ .Löpnr }}">
         <input type="submit" value="Redigera">

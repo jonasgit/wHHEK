@@ -15,11 +15,11 @@ Läser ut fast transaktion#{{.TransID}}
 <table style="width:100%"><tr><th>Frånkonto</th><th>Tillkonto</th><th>Typ</th><th>Datum</th><th>Vem</th><th>Belopp</th><th>Text</th>
 <tr><td>{{.FranKonto}}</td><td>{{.TillKonto}}</td><td>Överföring</td><td>{{$.RegDatum}}</td><td>{{.Vem}}</td><td>{{.Belopp}}</td></tr>
 </table>
-{{- else if eq $.Typ "Insättning"}}Registrerar Insättning...<br>
+{{- else if eq $.Typ "Fast Inkomst"}}Registrerar Fast Inkomst...<br>
 <table style="width:100%"><tr><th>Konto</th><th>Typ</th><th>Vad</th><th>Datum</th><th>Vem</th><th>Belopp</th><th>Text</th>
-<tr><td>{{.TillKonto}}</td><td>Insättning</td><td>{{.Vad}}</td><td>{{$.RegDatum}}</td><td>{{.Vem}}</td><td>{{.Belopp}}</td></tr>
+<tr><td>{{.TillKonto}}</td><td>Fast Inkomst</td><td>{{.Vad}}</td><td>{{$.RegDatum}}</td><td>{{.Vem}}</td><td>{{.Belopp}}</td></tr>
 </table>
-{{- else}}Registrerar Fast Utgift...<br>
+{{- else}}Registrerar Fast Utgift...{{if .Räkning}} (räkning i Hogia Hemekonomi, men wHHEK har ingen räkningsdel och registrerar den som en vanlig fast utgift){{end}}<br>
 <table style="width:100%"><tr><th>Frånkonto</th><th>Plats</th><th>Typ</th><th>Vad</th><th>Datum</th><th>Vem</th><th>Belopp</th><th>Text</th>
 <tr><td>{{.FranKonto}}</td><td>{{.TillKonto}}</td><td>Fast Utgift</td><td>{{.Vad}}</td><td>{{$.RegDatum}}</td><td>{{.Vem}}</td><td>{{.Belopp}}</td></tr>
 </table>

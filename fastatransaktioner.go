@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"errors"
 	"fmt"
 	"html/template"
 	"log"
@@ -75,10 +76,12 @@ var fixedPeriods = []struct {
 	names           []string
 	veckor, månader int
 }{
+	{[]string{"Varje vecka"}, 1, 0},
 	{[]string{"Varannan vecka"}, 2, 0},
 	{[]string{"Varje månad", "1"}, 0, 1},
 	{[]string{"Varannan månad", "2"}, 0, 2},
 	{[]string{"Varje kvartal", "3"}, 0, 3},
+	{[]string{"Varje tertial", "4"}, 0, 4},
 	{[]string{"Varje halvår", "6"}, 0, 6},
 	{[]string{"Varje år", "12"}, 0, 12},
 }
@@ -95,8 +98,55 @@ func normalizePeriod(hurofta string) (string, int, int, error) {
 			}
 		}
 	}
-	return "", 0, 0, fmt.Errorf("okänd periodicitet '%s' (giltiga: Varannan vecka, Varje månad, "+
-		"Varannan månad, Varje kvartal, Varje halvår, Varje år)", hurofta)
+	return "", 0, 0, fmt.Errorf("okänd periodicitet '%s' (giltiga: %s)", hurofta,
+		strings.Join(periodNames(true), ", "))
+}
+
+// periodNames är periodiciteterna som går att välja, som i Hogia Hemekonomi:
+// veckovis bara för överföringar.
+func periodNames(veckor bool) []string {
+	var names []string
+	for _, p := range fixedPeriods {
+		if p.veckor == 0 || veckor {
+			names = append(names, p.names[0])
+		}
+	}
+	return names
+}
+
+// periodOptions är valen i formuläret. Ett sparat värde som inte finns i listan
+// läggs först så att det inte ändras utan att användaren väljer om.
+func periodOptions(current string, veckor bool) []string {
+	names := periodNames(veckor)
+	for _, n := range names {
+		if n == current {
+			return names
+		}
+	}
+	if current == "" {
+		return names
+	}
+	return append([]string{current}, names...)
+}
+
+// normalizeRakning gör om valet Räkning/Registrera till J/N som i Hogia Hemekonomi.
+func normalizeRakning(rakning string) (string, error) {
+	switch strings.ToUpper(strings.TrimSpace(rakning)) {
+	case "J":
+		return "J", nil
+	case "N":
+		return "N", nil
+	}
+	return "", fmt.Errorf("välj om den fasta utgiften ska bli en räkning (J) eller registreras (N)")
+}
+
+// normalizeTillDatum gör om ett tomt slutdatum till "---" (inget slutdatum).
+func normalizeTillDatum(tilldatum string) string {
+	tilldatum = strings.TrimSpace(tilldatum)
+	if tilldatum == "" {
+		return "---"
+	}
+	return tilldatum
 }
 
 // nextFixedDate räknar fram nästa datum för en fast transaktion.
@@ -122,14 +172,33 @@ func normalizeFixed(datum string, hurofta string) (string, string, error) {
 	return t.Format("2006-01-02"), period, nil
 }
 
+// fixedEnded säger om en fast transaktion har passerat sitt slutdatum (TillDatum,
+// Periodisering i Hogia Hemekonomi). "---", tomt och andra ogiltiga värden betyder
+// att det inte finns något slutdatum.
+func fixedEnded(datum string, tilldatum string) bool {
+	slut, err := parseFixedDate(tilldatum)
+	if err != nil {
+		return false
+	}
+	d, err := parseFixedDate(datum)
+	if err != nil {
+		return false
+	}
+	return d.After(slut)
+}
+
 // fixedIsDue säger om en fast transaktion med datum datum ska registreras senast
 // currDate (ÅÅÅÅ-MM-DD). Datumen jämförs som datum, så att även gamla rader som
 // 2026-9-01 kommer med. Ett ogiltigt datum räknas som att det ska registreras, så att
-// transaktionen visas och kan rättas.
-func fixedIsDue(datum string, currDate string) bool {
+// transaktionen visas och kan rättas. En transaktion som passerat sitt slutdatum
+// ska inte registreras.
+func fixedIsDue(datum string, tilldatum string, currDate string) bool {
 	d, err := parseFixedDate(datum)
 	if err != nil {
 		return true
+	}
+	if fixedEnded(datum, tilldatum) {
+		return false
 	}
 	c, err := parseFixedDate(currDate)
 	if err != nil {
@@ -158,6 +227,55 @@ type transType struct {
 	Kontrollnr string
 	TillDatum  string
 	Rakning    string
+}
+
+// Sorterna av fasta transaktioner, och Typ i Transaktioner när de registreras.
+const (
+	fixedÖverföring = "Överföring"
+	fixedInkomst    = "Fast Inkomst"
+	fixedUtgift     = "Fast Utgift"
+)
+
+// fixedKind avgör sorten: FrånKonto "---" är en inkomst, Vad "---" en överföring och
+// allt annat en utgift. Hogia Hemekonomi känner igen en överföring på att Kontrollnr
+// är NULL (och sätter Vad "---"), så wHHEK sparar överföringar med Kontrollnr NULL.
+func fixedKind(frånKonto string, vad string) string {
+	switch {
+	case vad == "---":
+		return fixedÖverföring
+	case frånKonto == "---":
+		return fixedInkomst
+	default:
+		return fixedUtgift
+	}
+}
+
+// Sort är sorten för visning. En utgift med Rakning J är en räkning i Hogia
+// Hemekonomi, men wHHEK har ingen räkningsdel och registrerar den som en vanlig
+// fast utgift.
+func (t transType) Sort() string {
+	k := fixedKind(t.FranKonto, t.Vad)
+	if k == fixedUtgift && strings.EqualFold(strings.TrimSpace(t.Rakning), "J") {
+		return "Fast Utgift (räkning)"
+	}
+	return k
+}
+
+// Räkning säger om transaktionen är en räkning i Hogia Hemekonomi.
+func (t transType) Räkning() bool {
+	return fixedKind(t.FranKonto, t.Vad) == fixedUtgift && strings.EqualFold(strings.TrimSpace(t.Rakning), "J")
+}
+
+// EditURL är sidan där transaktionen redigeras.
+func (t transType) EditURL() string {
+	switch fixedKind(t.FranKonto, t.Vad) {
+	case fixedÖverföring:
+		return "/editfastovf"
+	case fixedInkomst:
+		return "/editfastink"
+	default:
+		return "/editfastutg"
+	}
 }
 
 //go:embed html/fasta1.html
@@ -189,24 +307,24 @@ func showFastaTransaktioner(w http.ResponseWriter, db *sql.DB, showedit bool) {
 			log.Fatal(err)
 		}
 
-		var FrånKonto []byte // size 40
-		var TillKonto []byte // size 40
-		var Belopp []byte    // BCD / Decimal Precision 19
-		var Datum []byte     // size 10
-		var HurOfta []byte   // size 15
-		var Vad []byte       // size 40
-		var Vem []byte       // size 40
-		var Löpnr []byte     // Autoinc Primary Key, index
-		var Kontrollnr int   // Integer
-		var TillDatum []byte // size 10
-		var Rakning []byte   // size 1
+		var FrånKonto []byte  // size 40
+		var TillKonto []byte  // size 40
+		var Belopp []byte     // BCD / Decimal Precision 19
+		var Datum []byte      // size 10
+		var HurOfta []byte    // size 15
+		var Vad []byte        // size 40
+		var Vem []byte        // size 40
+		var Löpnr []byte      // Autoinc Primary Key, index
+		var Kontrollnr []byte // Long, NULL för överföringar
+		var TillDatum []byte  // size 10
+		var Rakning []byte    // size 1
 
 		var transaktioner []transType
 		var transaktion transType
 
 		for res.Next() {
 			_ = res.Scan(&FrånKonto, &TillKonto, &Belopp, &Datum, &HurOfta, &Vad, &Vem, &Löpnr, &Kontrollnr, &TillDatum, &Rakning)
-			if !showedit && !fixedIsDue(toUtf8(Datum), currDate) {
+			if !showedit && !fixedIsDue(toUtf8(Datum), toUtf8(TillDatum), currDate) {
 				continue
 			}
 
@@ -218,7 +336,7 @@ func showFastaTransaktioner(w http.ResponseWriter, db *sql.DB, showedit bool) {
 			transaktion.HurOfta = toUtf8(HurOfta)
 			transaktion.Vad = toUtf8(Vad)
 			transaktion.Vem = toUtf8(Vem)
-			transaktion.Kontrollnr = strconv.Itoa(Kontrollnr)
+			transaktion.Kontrollnr = toUtf8(Kontrollnr)
 			transaktion.TillDatum = toUtf8(TillDatum)
 			transaktion.Rakning = toUtf8(Rakning)
 			transaktioner = append(transaktioner, transaktion)
@@ -260,6 +378,96 @@ func addfixedtransaction(w http.ResponseWriter, req *http.Request, db *sql.DB) {
 	log.Println("addfixedtransaction slut")
 }
 
+// nästaKontrollnr är nästa lediga Kontrollnr för en fast inkomst eller utgift.
+// Hogia Hemekonomi numrerar dem i följd och använder samma nummer i Budget när
+// budgeten uppdateras, så numret får inte redan finnas i Överföringar eller Budget.
+func nästaKontrollnr(db *sql.DB) int64 {
+	var max int64
+	for _, q := range []string{
+		`SELECT MAX(Kontrollnr) FROM Överföringar`,
+		`SELECT MAX(Kontrollnr) FROM Budget`,
+	} {
+		var n sql.NullInt64
+		if err := db.QueryRow(q).Scan(&n); err != nil {
+			log.Println("nästaKontrollnr:", err)
+			continue
+		}
+		if n.Valid && n.Int64 > max {
+			max = n.Int64
+		}
+	}
+	return max + 1
+}
+
+// läsFastTransaktion läser en fast transaktion ur Överföringar.
+func läsFastTransaktion(db *sql.DB, transid int) (transType, error) {
+	var FrånKonto, TillKonto, Belopp, Datum, HurOfta, Vad, Vem, Löpnr, Kontrollnr, TillDatum, Rakning []byte
+	err := db.QueryRow("SELECT FrånKonto,TillKonto,Belopp,Datum,HurOfta,Vad,Vem,Löpnr,Kontrollnr,TillDatum,Rakning FROM Överföringar WHERE Löpnr = ?", transid).Scan(&FrånKonto, &TillKonto, &Belopp, &Datum, &HurOfta, &Vad, &Vem, &Löpnr, &Kontrollnr, &TillDatum, &Rakning)
+	if err != nil {
+		return transType{}, err
+	}
+	return transType{
+		Löpnr:      toUtf8(Löpnr),
+		FranKonto:  toUtf8(FrånKonto),
+		TillKonto:  toUtf8(TillKonto),
+		Belopp:     toUtf8(Belopp),
+		Datum:      toUtf8(Datum),
+		HurOfta:    toUtf8(HurOfta),
+		Vad:        toUtf8(Vad),
+		Vem:        toUtf8(Vem),
+		Kontrollnr: toUtf8(Kontrollnr),
+		TillDatum:  toUtf8(TillDatum),
+		Rakning:    toUtf8(Rakning),
+	}, nil
+}
+
+// fixedRegisterError är ett fel som gör att ingenting registreras.
+type fixedRegisterError struct{ err error }
+
+func (e fixedRegisterError) Error() string { return e.err.Error() }
+
+// registreraFast registrerar den fasta transaktionen ft och flyttar fram dess datum.
+// Är datum eller periodicitet ogiltiga, eller har slutdatumet passerats, registreras
+// ingenting och felet är ett fixedRegisterError. Typ är Typ i Transaktioner och
+// regDatum datumet transaktionen fick.
+func registreraFast(db *sql.DB, transid int, ft transType) (typ string, regDatum string, err error) {
+	amountstr := SanitizeAmount(ft.Belopp)
+	amount, err := decimal.NewFromString(amountstr)
+	if err != nil {
+		log.Println("OK: registreraFast, trasig/saknar amount ", amountstr, err)
+	}
+
+	// Next date first: if date or period is invalid nothing is registered.
+	newDatum, err := nextFixedDate(ft.Datum, ft.HurOfta)
+	if err != nil {
+		return "", "", fixedRegisterError{err}
+	}
+	if fixedEnded(ft.Datum, ft.TillDatum) {
+		return "", "", fixedRegisterError{fmt.Errorf("datumet %s är efter slutdatumet %s", ft.Datum, ft.TillDatum)}
+	}
+
+	// Register with the date in standard form (ÅÅÅÅ-MM-DD), also for old rows
+	// saved as e.g. 2021-1-31, so the transactions sort correctly.
+	regDate, _ := parseFixedDate(ft.Datum)
+	regDatum = regDate.Format("2006-01-02")
+
+	typ = fixedKind(ft.FranKonto, ft.Vad)
+	log.Println("registreraFast: registrerar", typ, "#", transid, regDatum)
+	switch typ {
+	case fixedÖverföring:
+		addTransaktionÖverföring(db, ft.FranKonto, ft.TillKonto, regDatum, ft.Vem, amount, "Fast transaktion wHHEK")
+	case fixedInkomst:
+		addTransaktionFastInkomst(db, ft.TillKonto, regDatum, ft.Vad, ft.Vem, amount, "Fast transaktion wHHEK")
+	default:
+		// Även räkningar (Rakning J): wHHEK har ingen räkningsdel.
+		addTransaktionInköp(db, ft.FranKonto, ft.TillKonto, regDatum, ft.Vad, ft.Vem, amount, "Fast transaktion wHHEK", true)
+	}
+
+	// Update repeating transaction
+	_, err = db.Exec(`UPDATE Överföringar SET Datum = ? WHERE Löpnr = ?`, newDatum, transid)
+	return typ, regDatum, err
+}
+
 // registreraFastTransaktion registrerar en fast transaktion och flyttar fram dess
 // datum. Är datum eller periodicitet ogiltiga registreras ingenting.
 func registreraFastTransaktion(db *sql.DB, transid int) error {
@@ -267,90 +475,12 @@ func registreraFastTransaktion(db *sql.DB, transid int) error {
 		log.Println("registreraFastTransaktion: No database open")
 		return fmt.Errorf("ingen databas öppen")
 	}
-
-	// Retrieve repeating transaction
-	var res *sql.Rows
-	res, err := db.Query("SELECT FrånKonto,TillKonto,Belopp,Datum,HurOfta,Vad,Vem,Löpnr,Kontrollnr,TillDatum,Rakning FROM Överföringar WHERE Löpnr = ?", transid)
-	if err != nil {
-		log.Println("registreraFastTransaktion: SELECT ERROR")
-		log.Println(err)
-		return err
-	}
-
-	var FrånKonto []byte  // size 40
-	var TillKonto []byte  // size 40
-	var Belopp []byte     // BCD / Decimal Precision 19
-	var Datum []byte      // size 10
-	var HurOfta []byte    // size 15
-	var Vad []byte        // size 40
-	var Vem []byte        // size 40
-	var Löpnr []byte      // Autoinc Primary Key, index
-	var Kontrollnr []byte // Integer
-	var TillDatum []byte  // size 10
-	var Rakning []byte    // size 1
-
-	res.Next()
-	err = res.Scan(&FrånKonto, &TillKonto, &Belopp, &Datum, &HurOfta, &Vad, &Vem, &Löpnr, &Kontrollnr, &TillDatum, &Rakning)
-	if err != nil {
-		log.Println("registreraFastTransaktion: SCAN ERROR")
-		log.Println(err)
-		log.Println("registreraFastTransaktion: Bail out")
-		_ = res.Close()
-		return err
-	}
-
-	amountstr := SanitizeAmountb(Belopp)
-	amount, err := decimal.NewFromString(amountstr)
-	if err != nil {
-		log.Println("OK: registreraFastTransaktion, trasig/saknar amount ", amountstr, err)
-	}
-
-	_ = res.Close()
-
-	// Next date first: if date or period is invalid nothing is registered.
-	newDatum, err := nextFixedDate(toUtf8(Datum), toUtf8(HurOfta))
+	ft, err := läsFastTransaktion(db, transid)
 	if err != nil {
 		log.Println("registreraFastTransaktion:", err)
 		return err
 	}
-
-	// Register with the date in standard form (ÅÅÅÅ-MM-DD), also for old rows
-	// saved as e.g. 2021-1-31, so the transactions sort correctly.
-	regDate, _ := parseFixedDate(toUtf8(Datum))
-	regDatum := regDate.Format("2006-01-02")
-
-	// Register transaction
-	if toUtf8(Vad) == "---" {
-		// Fasta överföringar
-		addTransaktionÖverföring(db, toUtf8(FrånKonto),
-			toUtf8(TillKonto),
-			regDatum,
-			toUtf8(Vem),
-			amount,
-			"Fast transaktion wHHEK")
-	} else if toUtf8(FrånKonto) == "---" {
-		// Fasta inkomster
-		addTransaktionInsättning(db, toUtf8(TillKonto),
-			regDatum,
-			toUtf8(Vad),
-			toUtf8(Vem),
-			amount,
-			"Fast transaktion wHHEK")
-	} else {
-		// Fasta utgifter
-		addTransaktionInköp(db, toUtf8(FrånKonto),
-			toUtf8(TillKonto),
-			regDatum,
-			toUtf8(Vad),
-			toUtf8(Vem),
-			amount,
-			"Fast transaktion wHHEK",
-			true)
-	}
-
-	// Update repeating transaction
-	sqlStatement := `UPDATE Överföringar SET Datum = ? WHERE Löpnr = ?`
-	_, err = db.Exec(sqlStatement, newDatum, transid)
+	_, _, err = registreraFast(db, transid, ft)
 	return err
 }
 
@@ -364,7 +494,7 @@ type FastaRegistreraData struct {
 	NoDB      bool
 	Fast      *transType // nil om transaktionen inte kunde läsas ut
 	NextErr   string
-	Typ       string // "Överföring", "Insättning" eller "Fast Utgift" när registrering gjorts
+	Typ       string // "Överföring", "Fast Inkomst" eller "Fast Utgift" när registrering gjorts
 	RegDatum  string
 	UpdateErr string
 }
@@ -381,96 +511,24 @@ func registreraFastTransaktionHTML(w http.ResponseWriter, transid int, db *sql.D
 		data.NoDB = true
 		return
 	}
-	// Retrieve repeating transaction
-	var res *sql.Rows
-	res, err := db.Query("SELECT FrånKonto,TillKonto,Belopp,Datum,HurOfta,Vad,Vem,Löpnr,Kontrollnr,TillDatum,Rakning FROM Överföringar WHERE Löpnr = ?", transid)
-	if err != nil {
-		log.Println("registreraFastTransaktion: SELECT ERROR")
-		log.Println(err)
-		return
-	}
-
-	var FrånKonto []byte  // size 40
-	var TillKonto []byte  // size 40
-	var Belopp []byte     // BCD / Decimal Precision 19
-	var Datum []byte      // size 10
-	var HurOfta []byte    // size 15
-	var Vad []byte        // size 40
-	var Vem []byte        // size 40
-	var Löpnr []byte      // Autoinc Primary Key, index
-	var Kontrollnr []byte // Integer
-	var TillDatum []byte  // size 10
-	var Rakning []byte    // size 1
-
-	res.Next()
-	err = res.Scan(&FrånKonto, &TillKonto, &Belopp, &Datum, &HurOfta, &Vad, &Vem, &Löpnr, &Kontrollnr, &TillDatum, &Rakning)
-	res.Close()
-	if err != nil {
-		log.Println("registreraFastTransaktion: SCAN ERROR")
-		log.Println(err)
-		log.Println("registreraFastTransaktion: Bail out")
-		return
-	}
-
-	data.Fast = &transType{
-		Löpnr:      toUtf8(Löpnr),
-		FranKonto:  toUtf8(FrånKonto),
-		TillKonto:  toUtf8(TillKonto),
-		Belopp:     toUtf8(Belopp),
-		Datum:      toUtf8(Datum),
-		HurOfta:    toUtf8(HurOfta),
-		Vad:        toUtf8(Vad),
-		Vem:        toUtf8(Vem),
-		Kontrollnr: toUtf8(Kontrollnr),
-		TillDatum:  toUtf8(TillDatum),
-		Rakning:    toUtf8(Rakning),
-	}
-
-	amountstr := SanitizeAmountb(Belopp)
-	amount, err := decimal.NewFromString(amountstr)
-	if err != nil {
-		log.Println("OK: registreraFastTransaktionHTML, trasig/saknar amount ", amountstr, err)
-	}
-
-	// Next date first: if date or period is invalid nothing is registered.
-	newDatum, err := nextFixedDate(toUtf8(Datum), toUtf8(HurOfta))
+	ft, err := läsFastTransaktion(db, transid)
 	if err != nil {
 		log.Println("registreraFastTransaktionHTML:", err)
-		data.NextErr = err.Error()
 		return
 	}
+	data.Fast = &ft
 
-	// Register with the date in standard form (ÅÅÅÅ-MM-DD), also for old rows
-	// saved as e.g. 2021-1-31, so the transactions sort correctly.
-	regDate, _ := parseFixedDate(toUtf8(Datum))
-	regDatum := regDate.Format("2006-01-02")
-	data.RegDatum = regDatum
-
-	// Register transaction
-	if toUtf8(Vad) == "---" {
-		// Fasta överföringar
-		data.Typ = "Överföring"
-		log.Println("registreraFastTransaktionHTML Registrerar Överföring...")
-		addTransaktionÖverföring(db, toUtf8(FrånKonto), toUtf8(TillKonto), regDatum, toUtf8(Vem), amount, "Fast transaktion wHHEK")
-	} else if toUtf8(FrånKonto) == "---" {
-		// Fasta inkomster
-		data.Typ = "Insättning"
-		log.Println("registreraFastTransaktionHTML Insättning...")
-		addTransaktionInsättning(db, toUtf8(TillKonto), regDatum, toUtf8(Vad), toUtf8(Vem), amount, "Fast transaktion wHHEK")
-	} else {
-		// Fasta utgifter
-		data.Typ = "Fast Utgift"
-		log.Println("registreraFastTransaktionHTML Fast Utgift...")
-		addTransaktionInköp(db, toUtf8(FrånKonto), toUtf8(TillKonto), regDatum, toUtf8(Vad), toUtf8(Vem), amount, "Fast transaktion wHHEK", true)
+	typ, regDatum, err := registreraFast(db, transid, ft)
+	var rerr fixedRegisterError
+	if errors.As(err, &rerr) {
+		data.NextErr = rerr.Error()
+		return
 	}
-
-	log.Println("registreraFastTransaktionHTML nytt datum " + newDatum)
-	sqlStatement := `UPDATE Överföringar SET Datum = ? WHERE Löpnr = ?`
-	_, err = db.Exec(sqlStatement, newDatum, transid)
+	data.Typ = typ
+	data.RegDatum = regDatum
 	if err != nil {
 		log.Println("registreraFastTransaktionHTML Update error: ", err)
 		data.UpdateErr = err.Error()
-		return
 	}
 	log.Println("registreraFastTransaktionHTML slut")
 }
@@ -534,24 +592,24 @@ func hämtaFastTransaktion(db *sql.DB, lopnr int) (result fixedtransaction) {
 		log.Fatal(err)
 	}
 
-	var FrånKonto []byte // size 40
-	var TillKonto []byte // size 40
-	var Belopp []byte    // BCD / Decimal Precision 19
-	var Datum []byte     // size 10
-	var HurOfta []byte   // size 15
-	var Vad []byte       // size 40
-	var Vem []byte       // size 40
-	var Löpnr []byte     // Autoinc Primary Key, index
-	var Kontrollnr int   // Integer
-	var TillDatum []byte // size 10
-	var Rakning []byte   // size 1
+	var FrånKonto []byte  // size 40
+	var TillKonto []byte  // size 40
+	var Belopp []byte     // BCD / Decimal Precision 19
+	var Datum []byte      // size 10
+	var HurOfta []byte    // size 15
+	var Vad []byte        // size 40
+	var Vem []byte        // size 40
+	var Löpnr []byte      // Autoinc Primary Key, index
+	var Kontrollnr []byte // Long, NULL för överföringar
+	var TillDatum []byte  // size 10
+	var Rakning []byte    // size 1
 
 	for res.Next() {
 		var record fixedtransaction
 		_ = res.Scan(&FrånKonto, &TillKonto, &Belopp, &Datum, &HurOfta, &Vad, &Vem, &Löpnr, &Kontrollnr, &TillDatum, &Rakning)
 
 		record.lopnr, _ = strconv.Atoi(toUtf8(Löpnr))
-		record.vernum = Kontrollnr
+		record.vernum, _ = strconv.Atoi(toUtf8(Kontrollnr))
 		record.fromAcc = toUtf8(FrånKonto)
 		record.toAcc = toUtf8(TillKonto)
 		record.what = toUtf8(Vad)
@@ -591,98 +649,12 @@ func editfixedtransactionHTML(w http.ResponseWriter, req *http.Request) {
 	}
 	_ = t.Execute(w, data)
 
-	editfixedtransaction(w, req, db)
-
+	// Redigering sker på sidan för sorten (fasta utgifter, inkomster eller
+	// överföringar), dit knapparna i listan leder.
 	showFastaTransaktioner(w, db, true)
 
 	_, _ = fmt.Fprint(w, htmlfastafooter)
 	log.Println("fixedtransactionHTML slut")
-}
-
-//go:embed html/fasta2.html
-var htmlfasta2 string
-
-type Fasta2Data struct {
-	Transaktion     transType
-	KontonamnLista  []string
-	PlatserLista    []string
-	PersonerLista   []string
-	VadInkomstLista []string
-	VadUtgiftLista  []string
-}
-
-func editfixedtransaction(w http.ResponseWriter, req *http.Request, db *sql.DB) {
-	log.Println("editfixedtransaction start")
-	if !parseFormOrFail(w, req) {
-		return
-	}
-
-	transtyp := req.FormValue("transtyp")
-	log.Println("Val: ", transtyp, getCurrentFuncName())
-
-	if transtyp == "FastTrans" {
-		transidnum, err := fixedTransID(req, "transid")
-		if err != nil {
-			writeMessage(w, "Ogiltig transaktion: "+err.Error()+".")
-			return
-		}
-
-		var FrånKonto []byte  // size 40
-		var TillKonto []byte  // size 40
-		var Belopp []byte     // BCD / Decimal Precision 19
-		var Datum []byte      // size 10
-		var HurOfta []byte    // size 15
-		var Vad []byte        // size 40
-		var Vem []byte        // size 40
-		var Löpnr []byte      // Autoinc Primary Key, index
-		var Kontrollnr []byte // Borde vara?Integer
-		var TillDatum []byte  // size 10
-		var Rakning []byte    // size 1
-
-		var transaktion transType
-
-		err = db.QueryRow("SELECT FrånKonto,TillKonto,Belopp,Datum,HurOfta,Vad,Vem,Löpnr,Kontrollnr,TillDatum,Rakning FROM Överföringar WHERE Löpnr = ?", transidnum).Scan(&FrånKonto, &TillKonto, &Belopp, &Datum, &HurOfta, &Vad, &Vem, &Löpnr, &Kontrollnr, &TillDatum, &Rakning)
-
-		if err != nil {
-			log.Println("Hittade inte fast transaktion ", transidnum, ": ", err)
-			writeMessage(w, "Den fasta transaktionen hittades inte.")
-			return
-		}
-
-		transaktion.Löpnr = toUtf8(Löpnr)
-		transaktion.FranKonto = toUtf8(FrånKonto)
-		transaktion.TillKonto = toUtf8(TillKonto)
-		transaktion.Belopp = toUtf8(Belopp)
-		transaktion.Datum = toUtf8(Datum)
-		transaktion.HurOfta = toUtf8(HurOfta)
-		transaktion.Vad = toUtf8(Vad)
-		transaktion.Vem = toUtf8(Vem)
-		transaktion.Kontrollnr = toUtf8(Kontrollnr)
-		transaktion.TillDatum = toUtf8(TillDatum)
-		transaktion.Rakning = toUtf8(Rakning)
-
-		kontonamnlista := getAccNames()
-		platserlista := getPlaceNames()
-		personerlista := getPersonNames()
-		vadinkomstlista := getTypeInNames()
-		vadutgiftlista := getTypeOutNames()
-
-		t := template.New("EditFixed2")
-		t, _ = t.Parse(htmlfasta2)
-		data := Fasta2Data{
-			Transaktion:     transaktion,
-			KontonamnLista:  kontonamnlista,
-			PlatserLista:    platserlista,
-			PersonerLista:   personerlista,
-			VadInkomstLista: vadinkomstlista,
-			VadUtgiftLista:  vadutgiftlista,
-		}
-		err = t.Execute(w, data)
-		if err != nil {
-			return
-		}
-	}
-	log.Println("editfixedtransaction slut")
 }
 
 // fixedForm är fälten i formuläret för att ändra en fast transaktion.
@@ -708,10 +680,12 @@ func parseFixedForm(req *http.Request) (fixedForm, error) {
 	if f.tilldatum != "" && f.tilldatum != "---" {
 		f.tilldatum = c.Date("tilldatum", "Till datum", false)
 	}
+	f.tilldatum = normalizeTillDatum(f.tilldatum)
 	f.what = c.Text("what", "Vad", maxLenVad)
 	f.who = c.Text("who", "Vem", maxLenVemFast)
 	amount, _ := c.Amount("amount", "Belopp", true)
 	f.amount = amount.String()
+	// Räkning (J/N) finns bara för fasta utgifter och kontrolleras när de sparas.
 	f.rakning = c.Text("rakning", "Räkning", maxLenRakning)
 	return f, c.Err()
 }

@@ -13,7 +13,7 @@
     <th>Vem</th>
     <th>Kontrollnr</th>
     <th>Till datum</th>
-    <th>Räkning</th>
+    <th>Överförs till</th>
     <th>Agera</th>
   </tr>
 
@@ -29,7 +29,7 @@
     <td>{{ .Vem }}</td>
     <td>{{ .Kontrollnr }}</td>
     <td>{{ .TillDatum }}</td>
-    <td>{{ .Rakning }}</td>
+    <td>{{if .Räkning}}Räkningar (registreras som vanlig fast utgift i wHHEK){{else}}Registrera{{end}}</td>
     <td>
       <form method="POST" action="/editfastutg">
         <input type="hidden" id="transtyp" name="transtyp" value="FastTrans">

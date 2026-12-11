@@ -34,17 +34,17 @@ func showFastUtg(w http.ResponseWriter, db *sql.DB) {
 			log.Fatal(err)
 		}
 
-		var FrånKonto []byte // size 40
-		var TillKonto []byte // size 40
-		var Belopp []byte    // BCD / Decimal Precision 19
-		var Datum []byte     // size 10
-		var HurOfta []byte   // size 15
-		var Vad []byte       // size 40
-		var Vem []byte       // size 40
-		var Löpnr []byte     // Autoinc Primary Key, index
-		var Kontrollnr int   // Integer
-		var TillDatum []byte // size 10
-		var Rakning []byte   // size 1
+		var FrånKonto []byte  // size 40
+		var TillKonto []byte  // size 40
+		var Belopp []byte     // BCD / Decimal Precision 19
+		var Datum []byte      // size 10
+		var HurOfta []byte    // size 15
+		var Vad []byte        // size 40
+		var Vem []byte        // size 40
+		var Löpnr []byte      // Autoinc Primary Key, index
+		var Kontrollnr []byte // Long, NULL för överföringar
+		var TillDatum []byte  // size 10
+		var Rakning []byte    // size 1
 
 		var transaktioner []transType
 		var transaktion transType
@@ -60,7 +60,7 @@ func showFastUtg(w http.ResponseWriter, db *sql.DB) {
 			transaktion.HurOfta = toUtf8(HurOfta)
 			transaktion.Vad = toUtf8(Vad)
 			transaktion.Vem = toUtf8(Vem)
-			transaktion.Kontrollnr = strconv.Itoa(Kontrollnr)
+			transaktion.Kontrollnr = toUtf8(Kontrollnr)
 			transaktion.TillDatum = toUtf8(TillDatum)
 			transaktion.Rakning = toUtf8(Rakning)
 			transaktioner = append(transaktioner, transaktion)
@@ -134,7 +134,7 @@ func skapaFastUtgift(db *sql.DB, vad string, konto string, vem string, plats str
 	defer cancel()
 
 	_, err := db.ExecContext(ctx,
-		`INSERT INTO Överföringar (FrånKonto,TillKonto,Belopp,Datum,HurOfta, Vad, Vem, Kontrollnr, TillDatum, Rakning) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, konto, plats, summa, datum, hurofta, vad, vem, 1, "---", false)
+		`INSERT INTO Överföringar (FrånKonto,TillKonto,Belopp,Datum,HurOfta, Vad, Vem, Kontrollnr, TillDatum, Rakning) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, konto, plats, summa, datum, hurofta, vad, vem, nästaKontrollnr(db), "---", "N")
 
 	if err != nil {
 		log.Fatal(err)
@@ -153,6 +153,7 @@ type Fasta6Data struct {
 	PersonerLista   []string
 	VadInkomstLista []string
 	VadUtgiftLista  []string
+	PeriodLista     []string
 	Lopnr           int
 }
 
@@ -221,6 +222,7 @@ func editfastutg(w http.ResponseWriter, req *http.Request, db *sql.DB) {
 			PersonerLista:   personerlista,
 			VadInkomstLista: vadinkomstlista,
 			VadUtgiftLista:  vadutgiftlista,
+			PeriodLista:     periodOptions(transaktion.HurOfta, false),
 			Lopnr:           transidnum,
 		}
 		err = t.Execute(w, data)
@@ -286,11 +288,13 @@ func updateFastUtgSQL(lopnr int, db *sql.DB, fromAcc string, toAcc string, date 
 	if err != nil {
 		return err
 	}
-
-	// empty string is not allowed in MDB
-	if len(rakning) < 1 {
-		rakning = " "
+	// Hogia Hemekonomi registrerar bara rader med Rakning J (räkning) eller N.
+	rakning, err = normalizeRakning(rakning)
+	if err != nil {
+		return err
 	}
+	// empty string is not allowed in MDB
+	tilldatum = normalizeTillDatum(tilldatum)
 	_, err = db.ExecContext(ctx,
 		`UPDATE Överföringar SET FrånKonto = ?, TillKonto = ?, Datum = ?, HurOfta = ?, TillDatum = ?, Vad = ?, Vem = ?, Belopp = ?, Rakning = ? WHERE (Löpnr=?)`,
 		fromAcc,
@@ -305,7 +309,7 @@ func updateFastUtgSQL(lopnr int, db *sql.DB, fromAcc string, toAcc string, date 
 		lopnr)
 
 	if err != nil {
-		log.Fatal(err)
+		log.Println("Kunde inte spara den fasta transaktionen:", err)
 	}
 	return err
 }
