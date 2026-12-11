@@ -113,3 +113,51 @@ func TestBudgetUppdateraDecimal(t *testing.T) {
 		t.Errorf("årssumma med gammalt kommatecken: förväntade %s, fick %s", want, got)
 	}
 }
+
+func postBudget(t *testing.T, form url.Values) string {
+	t.Helper()
+	req := httptest.NewRequest("POST", "/budget", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	hanteraBudget(rec, req)
+	return rec.Body.String()
+}
+
+// Använder globala db: inte parallell.
+func TestBudgetNyPost(t *testing.T) {
+	keepGlobals(t)
+	db = newTestDB(t, "bdg3")
+	före := antalBudgetposter(db)
+
+	body := postBudget(t, url.Values{"action": {"addform"}})
+	if !strings.Contains(body, "Ny budgetpost") || !strings.Contains(body, `value="add"`) || strings.Contains(body, "Okänd åtgärd") {
+		t.Fatalf("formulär för ny post saknas: %s", body)
+	}
+
+	form := url.Values{"action": {"add"}, "Typ": {"Husdjur"}, "Inkomst": {"N"}, "HurOfta": {"1"}, "StartMånad": {"1"},
+		"Jan": {"250,50"}, "Dec": {"1 000"}}
+	body = postBudget(t, form)
+	if !strings.Contains(body, "Budgetpost Husdjur tillagd.") {
+		t.Fatalf("posten lades inte till: %s", body)
+	}
+	if got := antalBudgetposter(db); got != före+1 {
+		t.Errorf("antal budgetposter %d, förväntade %d", got, före+1)
+	}
+	if got, want := getKatYearSum(db, "Husdjur"), decimal.RequireFromString("1250.5"); !got.Equal(want) {
+		t.Errorf("årssumma %s, förväntade %s", got, want)
+	}
+
+	// Samma Typ igen: fel, och formuläret visas igen med det som skrevs.
+	body = postBudget(t, form)
+	if !strings.Contains(body, "finns redan") || !strings.Contains(body, `value="Husdjur"`) {
+		t.Errorf("förväntade fel om dubblett: %s", body)
+	}
+	// Felaktiga värden: inget läggs till.
+	body = postBudget(t, url.Values{"action": {"add"}, "Typ": {"Resor"}, "Inkomst": {"X"}, "HurOfta": {"1"}, "StartMånad": {"1"}})
+	if !strings.Contains(body, "lades inte till") {
+		t.Errorf("förväntade valideringsfel: %s", body)
+	}
+	if got := antalBudgetposter(db); got != före+1 {
+		t.Errorf("antal budgetposter %d efter felaktiga försök, förväntade %d", got, före+1)
+	}
+}

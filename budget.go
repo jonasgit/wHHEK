@@ -41,7 +41,9 @@ type BudgetData struct {
 }
 
 // BudgetEditForm holds one row for the budget edit form (template html/budget_edit_form.html).
+// Ny är sant för en ny budgetpost (action "add") i stället för en befintlig ("update").
 type BudgetEditForm struct {
+	Ny         bool
 	Lopnr      int
 	Typ        string
 	Inkomst    string
@@ -206,6 +208,86 @@ func loadBudgetEditForm(lopnr int, db *sql.DB) (*BudgetEditForm, error) {
 	}, nil
 }
 
+// budgetFormValues är de kontrollerade värdena från budgetformuläret.
+type budgetFormValues struct {
+	Typ        string
+	Inkomst    string
+	HurOfta    int
+	StartManad string
+	Belopp     [12]string // färdiga för databasen
+}
+
+// parseBudgetForm läser och kontrollerar budgetformuläret (ny eller redigerad post).
+func parseBudgetForm(req *http.Request) (budgetFormValues, error) {
+	var v budgetFormValues
+	c := newFormCheck(req)
+	v.Typ = c.RequiredText("Typ", "Typ", maxLenTyp)
+	v.Inkomst = c.OneOf("Inkomst", "Inkomst", "J", "N")
+	v.HurOfta = c.Int("HurOfta", "Hur ofta", 0, 12, true, 0)
+	v.StartManad = c.Month("StartMånad", "Startmånad")
+	for i, m := range monthNames {
+		amount, _ := c.Amount(m, m, false)
+		v.Belopp[i] = AmountDec2DBStr(amount)
+	}
+	return v, c.Err()
+}
+
+// budgetFormFromRequest fyller formuläret med det användaren skrev, så att det
+// kan visas igen efter ett fel.
+func budgetFormFromRequest(req *http.Request) *BudgetEditForm {
+	f := req.FormValue
+	return &BudgetEditForm{
+		Typ: f("Typ"), Inkomst: f("Inkomst"), HurOfta: f("HurOfta"), StartManad: f("StartMånad"),
+		Jan: f("Jan"), Feb: f("Feb"), Mar: f("Mar"), Apr: f("Apr"), Maj: f("Maj"), Jun: f("Jun"),
+		Jul: f("Jul"), Aug: f("Aug"), Sep: f("Sep"), Okt: f("Okt"), Nov: f("Nov"), Dec: f("Dec"),
+	}
+}
+
+// newBudgetForm ger ett tomt formulär för en ny budgetpost, med samma
+// standardvärden som budgetposterna i en ny databas.
+func newBudgetForm() *BudgetEditForm {
+	return &BudgetEditForm{
+		Ny: true, Inkomst: "N", HurOfta: "1", StartManad: "1",
+		Jan: "0", Feb: "0", Mar: "0", Apr: "0", Maj: "0", Jun: "0",
+		Jul: "0", Aug: "0", Sep: "0", Okt: "0", Nov: "0", Dec: "0",
+	}
+}
+
+// addBudget lägger till en ny budgetpost. Typ måste vara unik, eftersom
+// budgeten slås upp på Typ (t.ex. i Årsresultat och Årsskiftesrutin).
+func addBudget(req *http.Request, db *sql.DB) (string, error) {
+	if db == nil {
+		return "", fmt.Errorf("ingen databas är öppen")
+	}
+	v, err := parseBudgetForm(req)
+	if err != nil {
+		return "", fmt.Errorf("budgetposten lades inte till: %w", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var antal int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM Budget WHERE Typ = ?`, v.Typ).Scan(&antal); err != nil {
+		return "", fmt.Errorf("kunde inte läsa budgettabellen: %w", err)
+	}
+	if antal > 0 {
+		return "", fmt.Errorf("budgetposten lades inte till: det finns redan en budgetpost %s", v.Typ)
+	}
+
+	args := []any{v.Typ, v.Inkomst, v.HurOfta, v.StartManad}
+	for _, b := range v.Belopp {
+		args = append(args, b)
+	}
+	_, err = db.ExecContext(ctx,
+		`INSERT INTO Budget (Typ, Inkomst, HurOfta, StartMånad, Jan, Feb, Mar, Apr, Maj, Jun, Jul, Aug, Sep, Okt, Nov, Dec) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		args...)
+	if err != nil {
+		return "", fmt.Errorf("kunde inte lägga till budgetpost: %w", err)
+	}
+	return fmt.Sprintf("Budgetpost %s tillagd.", v.Typ), nil
+}
+
 func updateBudget(lopnr int, req *http.Request, db *sql.DB) (string, error) {
 	log.Printf("budget update: lopnr=%d", lopnr)
 
@@ -216,47 +298,26 @@ func updateBudget(lopnr int, req *http.Request, db *sql.DB) (string, error) {
 		return "", fmt.Errorf("ogiltigt löpnr")
 	}
 
-	c := newFormCheck(req)
-	Typ := c.RequiredText("Typ", "Typ", maxLenTyp)
-	Inkomst := c.OneOf("Inkomst", "Inkomst", "J", "N")
-	HurOfta := c.Int("HurOfta", "Hur ofta", 0, 12, true, 0)
-	StartMånad := c.Month("StartMånad", "Startmånad")
-	var belopp [12]string
-	for i, m := range monthNames {
-		amount, _ := c.Amount(m, m, false)
-		belopp[i] = AmountDec2DBStr(amount)
-	}
-	if err := c.Err(); err != nil {
+	v, err := parseBudgetForm(req)
+	if err != nil {
 		return "", fmt.Errorf("budgetposten uppdaterades inte: %w", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	_, err := db.ExecContext(ctx,
+	args := []any{v.Typ, v.Inkomst, v.HurOfta, v.StartManad}
+	for _, b := range v.Belopp {
+		args = append(args, b)
+	}
+	args = append(args, lopnr)
+	_, err = db.ExecContext(ctx,
 		`UPDATE Budget SET Typ = ?, Inkomst = ?, HurOfta = ?, StartMånad = ?, Jan = ?, Feb = ?, Mar = ?, Apr = ?, Maj = ?, Jun = ?, Jul = ?, Aug = ?, Sep = ?, Okt = ?, Nov = ?, Dec = ? WHERE (Löpnr=?)`,
-		Typ,
-		Inkomst,
-		HurOfta,
-		StartMånad,
-		belopp[0],
-		belopp[1],
-		belopp[2],
-		belopp[3],
-		belopp[4],
-		belopp[5],
-		belopp[6],
-		belopp[7],
-		belopp[8],
-		belopp[9],
-		belopp[10],
-		belopp[11],
-		lopnr)
-
+		args...)
 	if err != nil {
 		return "", fmt.Errorf("kunde inte uppdatera budgetpost: %w", err)
 	}
-	return fmt.Sprintf("Budgetpost %s uppdaterad.", Typ), nil
+	return fmt.Sprintf("Budgetpost %s uppdaterad.", v.Typ), nil
 }
 
 func renderBudgetPage(w http.ResponseWriter, page BudgetPageView) {
@@ -313,6 +374,18 @@ func hanteraBudget(w http.ResponseWriter, req *http.Request) {
 				log.Printf("budget: editform lopnr=%d: %v", lopnr, err)
 				page.ErrorMessage = err.Error()
 			}
+		}
+	case "addform":
+		editForm = newBudgetForm()
+	case "add":
+		msg, err := addBudget(req, db)
+		if err != nil {
+			log.Printf("budget: add: %v", err)
+			page.ErrorMessage = err.Error()
+			editForm = budgetFormFromRequest(req)
+			editForm.Ny = true
+		} else {
+			page.UpdateMessage = msg
 		}
 	case "update":
 		if page.ErrorMessage == "" {

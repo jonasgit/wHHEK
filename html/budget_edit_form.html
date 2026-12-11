@@ -1,5 +1,5 @@
 {{define "budget_edit_form"}}
-<p>Redigera budgetpost</p>
+<p>{{if .Ny}}Ny budgetpost{{else}}Redigera budgetpost{{end}}</p>
 <form method="POST" action="/budget">
     <label for="Typ">Typ:</label>
     <input type="text" id="Typ" name="Typ" value="{{.Typ}}">
@@ -33,11 +33,16 @@
     <input type="text" id="Nov" name="Nov" value="{{.Nov}}">
     <label for="Dec">Dec:</label>
     <input type="text" id="Dec" name="Dec" value="{{.Dec}}">
+    {{if .Ny}}
+    <input type="hidden" id="action" name="action" value="add">
+    <input type="submit" value="Lägg till">
+    {{else}}
     <label for="Kontrollnr">Kontrollnr:</label>
     <input type="text" id="Kontrollnr" name="Kontrollnr" value="{{.Kontrollnr}}">
     <input type="hidden" id="lopnr" name="lopnr" value="{{.Lopnr}}">
     <input type="hidden" id="action" name="action" value="update">
     <input type="submit" value="Uppdatera">
+    {{end}}
 </form>
 <p></p>
 {{end}}
