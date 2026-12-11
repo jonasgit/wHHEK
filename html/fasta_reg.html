@@ -1,0 +1,54 @@
+<!-- //-*- coding: utf-8 -*- -->
+{{/* Registrera fasta transaktioner (FastaRegData), som Registrera-fönstret i
+     Hogia Hemekonomi: datum, belopp och text kan ändras innan registreringen. */}}
+{{if .Fel}}<p><b>{{.Fel}}</b></p>{{end}}
+{{if .Resultat}}
+<h2>Resultat</h2>
+<table style="width:100%">
+  <tr><th>Löpnr</th><th>Sort</th><th>Vad</th><th>Schemalagt</th><th>Datum</th><th>Belopp</th><th>Resultat</th></tr>
+  {{range .Resultat}}
+  <tr><td>{{.Lopnr}}</td><td>{{.T.Sort}}</td><td>{{.T.Vad}}</td><td>{{.Schemalagt}}</td><td>{{.RegDatum}}</td><td>{{.Belopp}}</td><td>{{.Resultat}}</td></tr>
+  {{end}}
+</table>
+{{end}}
+
+{{if .Tillfällen}}
+<p>{{len .Tillfällen}} fasta transaktioner till och med {{.Till}} väntar på att hanteras.
+Ändra datum, belopp och text om det behövs. Ändringarna gäller bara den här gången;
+den fasta transaktionen ändras inte. Hoppa över flyttar fram datumet utan att något
+registreras. Vänta låter tillfället (och senare tillfällen av samma fasta transaktion)
+vara kvar till nästa gång.</p>
+<form method="POST" action="/fixedtrans">
+  <input type="hidden" name="action" value="registrera">
+  <input type="hidden" name="n" value="{{len .Tillfällen}}">
+  <table style="width:100%">
+    <tr>
+      <th>Löpnr</th><th>Sort</th><th>Från konto</th><th>Till konto/Plats</th><th>Vad</th><th>Vem</th>
+      <th>Schemalagt</th><th>Hur ofta</th><th>Åtgärd</th><th>Datum</th><th>Belopp</th><th>Text</th>
+    </tr>
+    {{range .Tillfällen}}
+    <tr>
+      <td>{{.Lopnr}}<input type="hidden" name="l{{.Nr}}" value="{{.Lopnr}}"><input type="hidden" name="s{{.Nr}}" value="{{.Schemalagt}}"></td>
+      <td>{{.T.Sort}}</td><td>{{.T.FranKonto}}</td><td>{{.T.TillKonto}}</td><td>{{.T.Vad}}</td><td>{{.T.Vem}}</td>
+      <td>{{.Schemalagt}}</td><td>{{.T.HurOfta}}</td>
+      {{if .Fel}}
+      <td colspan="4">Kan inte registreras: {{.Fel}}. <a href="{{.T.EditURL}}?transtyp=FastTrans&amp;transid={{.Lopnr}}">Rätta den fasta transaktionen</a>.
+        <input type="hidden" name="v{{.Nr}}" value="vänta"></td>
+      {{else}}
+      <td><select name="v{{.Nr}}">
+        <option value="registrera" {{if eq .Val "registrera"}}selected{{end}}>Registrera</option>
+        <option value="hoppa" {{if eq .Val "hoppa"}}selected{{end}}>Hoppa över</option>
+        <option value="vänta" {{if eq .Val "vänta"}}selected{{end}}>Vänta</option>
+      </select></td>
+      <td><input type="date" name="d{{.Nr}}" value="{{.RegDatum}}"></td>
+      <td><input type="text" name="b{{.Nr}}" value="{{.Belopp}}" size="10"></td>
+      <td><input type="text" name="t{{.Nr}}" value="{{.Text}}" maxlength="60"></td>
+      {{end}}
+    </tr>
+    {{end}}
+  </table>
+  <input type="submit" value="Registrera">
+</form>
+{{else}}
+<p>Inga fasta transaktioner till och med {{.Till}} väntar på att hanteras.</p>
+{{end}}

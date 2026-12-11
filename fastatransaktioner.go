@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
-	"errors"
 	"fmt"
 	"html/template"
 	"log"
@@ -284,101 +283,25 @@ func (t transType) EditURL() string {
 //go:embed html/fasta1.html
 var htmlfasta1 string
 
+var fasta1Tmpl = template.Must(template.New("fasta1").Parse(htmlfasta1))
+
 type Fasta1Data struct {
 	Antal         string
-	TypeEdit      bool
 	Transaktioner []transType
 }
 
-func showFastaTransaktioner(w http.ResponseWriter, db *sql.DB, showedit bool) {
-	now := time.Now()
-	currentYear, currentMonth, _ := now.Date()
-	currentLocation := now.Location()
-
-	firstOfMonth := time.Date(currentYear, currentMonth, 1, 0, 0, 0, 0, currentLocation)
-	lastOfMonth := firstOfMonth.AddDate(0, 1, -1)
-	currDate := lastOfMonth.Format("2006-01-02")
-	antal := GetCountPendingÖverföringar(db, currDate)
-	if antal > 0 || showedit {
-		var res *sql.Rows
-		var err error
-		// Vilka som ska registreras avgörs i fixedIsDue, inte i SQL, eftersom datum
-		// som 2026-9-01 inte går att jämföra som text.
-		res, err = db.Query("SELECT FrånKonto,TillKonto,Belopp,Datum,HurOfta,Vad,Vem,Löpnr,Kontrollnr,TillDatum,Rakning FROM Överföringar ")
-
-		if err != nil {
-			log.Fatal(err)
-		}
-
-		var FrånKonto []byte  // size 40
-		var TillKonto []byte  // size 40
-		var Belopp []byte     // BCD / Decimal Precision 19
-		var Datum []byte      // size 10
-		var HurOfta []byte    // size 15
-		var Vad []byte        // size 40
-		var Vem []byte        // size 40
-		var Löpnr []byte      // Autoinc Primary Key, index
-		var Kontrollnr []byte // Long, NULL för överföringar
-		var TillDatum []byte  // size 10
-		var Rakning []byte    // size 1
-
-		var transaktioner []transType
-		var transaktion transType
-
-		for res.Next() {
-			_ = res.Scan(&FrånKonto, &TillKonto, &Belopp, &Datum, &HurOfta, &Vad, &Vem, &Löpnr, &Kontrollnr, &TillDatum, &Rakning)
-			if !showedit && !fixedIsDue(toUtf8(Datum), toUtf8(TillDatum), currDate) {
-				continue
-			}
-
-			transaktion.Löpnr = toUtf8(Löpnr)
-			transaktion.FranKonto = toUtf8(FrånKonto)
-			transaktion.TillKonto = toUtf8(TillKonto)
-			transaktion.Belopp = toUtf8(Belopp)
-			transaktion.Datum = toUtf8(Datum)
-			transaktion.HurOfta = toUtf8(HurOfta)
-			transaktion.Vad = toUtf8(Vad)
-			transaktion.Vem = toUtf8(Vem)
-			transaktion.Kontrollnr = toUtf8(Kontrollnr)
-			transaktion.TillDatum = toUtf8(TillDatum)
-			transaktion.Rakning = toUtf8(Rakning)
-			transaktioner = append(transaktioner, transaktion)
-		}
-
-		res.Close()
-
-		tmpl1 := template.New("wHHEK Fasta")
-		tmpl1, err = tmpl1.Parse(htmlfasta1)
-		if err != nil {
-			log.Fatal(err)
-		}
-		data := Fasta1Data{
-			Antal:         strconv.Itoa(antal),
-			TypeEdit:      showedit,
-			Transaktioner: transaktioner,
-		}
-		_ = tmpl1.Execute(w, data)
-	}
-}
-
-func addfixedtransaction(w http.ResponseWriter, req *http.Request, db *sql.DB) {
-	log.Println("addfixedtransaction start")
-	if !parseFormOrFail(w, req) {
+// showFastaTransaktioner visar alla fasta transaktioner med en knapp för att
+// redigera var och en.
+func showFastaTransaktioner(w http.ResponseWriter, db *sql.DB) {
+	alla, err := läsAllaFasta(db)
+	if err != nil {
+		writeMessage(w, "Kunde inte läsa de fasta transaktionerna: "+err.Error())
 		return
 	}
-
-	transtyp := req.FormValue("transtyp")
-	log.Println("Val: ", transtyp, getCurrentFuncName())
-
-	if transtyp == "FastTrans" {
-		transidnum, err := fixedTransID(req, "transid")
-		if err != nil {
-			writeMessage(w, "Ogiltig transaktion: "+err.Error()+".")
-			return
-		}
-		registreraFastTransaktionHTML(w, transidnum, db)
+	data := Fasta1Data{Antal: strconv.Itoa(len(alla)), Transaktioner: alla}
+	if err := fasta1Tmpl.Execute(w, data); err != nil {
+		log.Println("showFastaTransaktioner:", err)
 	}
-	log.Println("addfixedtransaction slut")
 }
 
 // nästaKontrollnr är nästa lediga Kontrollnr för en fast inkomst eller utgift.
@@ -424,116 +347,22 @@ func läsFastTransaktion(db *sql.DB, transid int) (transType, error) {
 	}, nil
 }
 
-// fixedRegisterError är ett fel som gör att ingenting registreras.
-type fixedRegisterError struct{ err error }
-
-func (e fixedRegisterError) Error() string { return e.err.Error() }
-
-// registreraFast registrerar den fasta transaktionen ft och flyttar fram dess datum.
-// Är datum eller periodicitet ogiltiga, eller har slutdatumet passerats, registreras
-// ingenting och felet är ett fixedRegisterError. Typ är Typ i Transaktioner och
-// regDatum datumet transaktionen fick.
-func registreraFast(db *sql.DB, transid int, ft transType) (typ string, regDatum string, err error) {
-	amountstr := SanitizeAmount(ft.Belopp)
-	amount, err := decimal.NewFromString(amountstr)
-	if err != nil {
-		log.Println("OK: registreraFast, trasig/saknar amount ", amountstr, err)
-	}
-
-	// Next date first: if date or period is invalid nothing is registered.
-	newDatum, err := nextFixedDate(ft.Datum, ft.HurOfta)
-	if err != nil {
-		return "", "", fixedRegisterError{err}
-	}
-	if fixedEnded(ft.Datum, ft.TillDatum) {
-		return "", "", fixedRegisterError{fmt.Errorf("datumet %s är efter slutdatumet %s", ft.Datum, ft.TillDatum)}
-	}
-
-	// Register with the date in standard form (ÅÅÅÅ-MM-DD), also for old rows
-	// saved as e.g. 2021-1-31, so the transactions sort correctly.
-	regDate, _ := parseFixedDate(ft.Datum)
-	regDatum = regDate.Format("2006-01-02")
-
-	typ = fixedKind(ft.FranKonto, ft.Vad)
-	log.Println("registreraFast: registrerar", typ, "#", transid, regDatum)
-	switch typ {
-	case fixedÖverföring:
-		addTransaktionÖverföring(db, ft.FranKonto, ft.TillKonto, regDatum, ft.Vem, amount, "Fast transaktion wHHEK")
-	case fixedInkomst:
-		addTransaktionFastInkomst(db, ft.TillKonto, regDatum, ft.Vad, ft.Vem, amount, "Fast transaktion wHHEK")
-	default:
-		// Även räkningar (Rakning J): wHHEK har ingen räkningsdel.
-		addTransaktionInköp(db, ft.FranKonto, ft.TillKonto, regDatum, ft.Vad, ft.Vem, amount, "Fast transaktion wHHEK", true)
-	}
-
-	// Update repeating transaction
-	_, err = db.Exec(`UPDATE Överföringar SET Datum = ? WHERE Löpnr = ?`, newDatum, transid)
-	return typ, regDatum, err
-}
-
-// registreraFastTransaktion registrerar en fast transaktion och flyttar fram dess
-// datum. Är datum eller periodicitet ogiltiga registreras ingenting.
+// registreraFastTransaktion registrerar en fast transaktion på dess datum med dess
+// belopp och flyttar fram datumet. Är datum eller periodicitet ogiltiga registreras
+// ingenting.
 func registreraFastTransaktion(db *sql.DB, transid int) error {
 	if db == nil {
 		log.Println("registreraFastTransaktion: No database open")
-		return fmt.Errorf("ingen databas öppen")
+		return fmt.Errorf("ingen databas är öppen")
 	}
 	ft, err := läsFastTransaktion(db, transid)
 	if err != nil {
 		log.Println("registreraFastTransaktion:", err)
 		return err
 	}
-	_, _, err = registreraFast(db, transid, ft)
+	belopp, _ := decimal.NewFromString(SanitizeAmount(ft.Belopp))
+	_, err = registreraTillfälle(db, transid, ft.Datum, fastVal{belopp: belopp, text: fastText})
 	return err
-}
-
-//go:embed html/fasta_registrera.html
-var htmlfastaregistrera string
-
-var fastaRegistreraTmpl = template.Must(template.New("FastaRegistrera").Parse(htmlfastaregistrera))
-
-type FastaRegistreraData struct {
-	TransID   int
-	NoDB      bool
-	Fast      *transType // nil om transaktionen inte kunde läsas ut
-	NextErr   string
-	Typ       string // "Överföring", "Fast Inkomst" eller "Fast Utgift" när registrering gjorts
-	RegDatum  string
-	UpdateErr string
-}
-
-func registreraFastTransaktionHTML(w http.ResponseWriter, transid int, db *sql.DB) {
-	log.Println("registreraFastTransaktionHTML start")
-	data := FastaRegistreraData{TransID: transid}
-	defer func() {
-		if err := fastaRegistreraTmpl.Execute(w, data); err != nil {
-			log.Println("registreraFastTransaktionHTML template:", err)
-		}
-	}()
-	if db == nil {
-		data.NoDB = true
-		return
-	}
-	ft, err := läsFastTransaktion(db, transid)
-	if err != nil {
-		log.Println("registreraFastTransaktionHTML:", err)
-		return
-	}
-	data.Fast = &ft
-
-	typ, regDatum, err := registreraFast(db, transid, ft)
-	var rerr fixedRegisterError
-	if errors.As(err, &rerr) {
-		data.NextErr = rerr.Error()
-		return
-	}
-	data.Typ = typ
-	data.RegDatum = regDatum
-	if err != nil {
-		log.Println("registreraFastTransaktionHTML Update error: ", err)
-		data.UpdateErr = err.Error()
-	}
-	log.Println("registreraFastTransaktionHTML slut")
 }
 
 //go:embed html/fasta_footer.html
@@ -560,9 +389,7 @@ func fixedtransactionHTML(w http.ResponseWriter, req *http.Request) {
 	}
 	_ = t.Execute(w, data)
 
-	addfixedtransaction(w, req, db)
-
-	showFastaTransaktioner(w, db, false)
+	hanteraRegistrering(w, req, db)
 
 	_, _ = fmt.Fprint(w, htmlfastafooter)
 	log.Println("fixedtransactionHTML slut")
@@ -654,7 +481,7 @@ func editfixedtransactionHTML(w http.ResponseWriter, req *http.Request) {
 
 	// Redigering sker på sidan för sorten (fasta utgifter, inkomster eller
 	// överföringar), dit knapparna i listan leder.
-	showFastaTransaktioner(w, db, true)
+	showFastaTransaktioner(w, db)
 
 	_, _ = fmt.Fprint(w, htmlfastafooter)
 	log.Println("fixedtransactionHTML slut")

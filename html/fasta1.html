@@ -1,9 +1,5 @@
 <!-- //-*- coding: utf-8 -*- -->
-{{if $.TypeEdit}}
 <p>{{ .Antal }} fasta transaktioner</p>
-{{else}}
-<p>{{ .Antal }} fasta transaktioner till hela denna månaden väntar på att hanteras:</p>
-{{end}}
 
 <table style="width:100%">
   <tr>
@@ -37,19 +33,12 @@
     <td>{{ .TillDatum }}</td>
     <td>{{ .Rakning }}</td>
     <td>
-      {{if $.TypeEdit}}
       <form method="POST" action="{{ .EditURL }}">
         <input type="hidden" id="transtyp" name="transtyp" value="FastTrans">
         <input type="hidden" id="transid" name="transid" value="{{ .Löpnr }}">
         <input type="submit" value="Redigera">
       </form>
-      {{else}}
-      <form method="POST" action="/fixedtrans">
-        <input type="hidden" id="transtyp" name="transtyp" value="FastTrans">
-        <input type="hidden" id="transid" name="transid" value="{{ .Löpnr }}">
-        <input type="submit" value="Registrera">
-      </form>
-      {{end}}
+
     </td>
   </tr>
   {{end}}

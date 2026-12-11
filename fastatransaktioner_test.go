@@ -346,48 +346,16 @@ func TestFastTransaktionGammaltDatumVisas(t *testing.T) {
 		t.Errorf("förväntade 1 att registrera, fick %d", n)
 	}
 
-	rec := httptest.NewRecorder()
-	showFastaTransaktioner(rec, db, false)
-	body := rec.Body.String()
-	if !strings.Contains(body, "2021-9-01") {
-		t.Errorf("transaktionen med datum 2021-9-01 visas inte: %q", body)
-	}
-	if strings.Contains(body, "2999-1-01") {
-		t.Errorf("transaktion i framtiden visas: %q", body)
-	}
-}
-
-// Registreringssidan renderas från html/fasta_registrera.html.
-func TestRegistreraFastTransaktionHTML(t *testing.T) {
-	t.Parallel()
-	db := newTestDB(t, "ftrhtml")
-	_ = skapaPlats(db, "Mack", "", false, "")
-	_ = skapaFastUtgift(db, "Bil", "Plånboken", "Gemensamt", "Mack <&>", decimal.NewFromInt(1), "2021-1-31", "Varje månad")
-	_ = skapaFastUtgift(db, "Bil", "Plånboken", "Gemensamt", "Mack", decimal.NewFromInt(2), "2021-01-31", "Varje månad")
-	if _, err := db.Exec("UPDATE Överföringar SET HurOfta = 'Månadsvis' WHERE Löpnr = 2"); err != nil {
+	lista, err := väntandeTillfällen(db, "2021-11-30")
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	rec := httptest.NewRecorder()
-	registreraFastTransaktionHTML(rec, 1, db)
-	body := rec.Body.String()
-	for _, want := range []string{"Läser ut fast transaktion#1", "Registrerar Fast Utgift...", "<td>2021-01-31</td>", "<td>Fast Utgift</td>", "Mack &lt;&amp;&gt;"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("saknar %q i %q", want, body)
-		}
+	var datum []string
+	for _, f := range lista {
+		datum = append(datum, f.Schemalagt)
 	}
-
-	rec = httptest.NewRecorder()
-	registreraFastTransaktionHTML(rec, 2, db)
-	body = rec.Body.String()
-	if !strings.Contains(body, "Kan inte registrera: okänd periodicitet") || strings.Contains(body, "Registrerar") {
-		t.Errorf("fel utskrift för okänd periodicitet: %q", body)
-	}
-
-	rec = httptest.NewRecorder()
-	registreraFastTransaktionHTML(rec, 1, nil)
-	if body := rec.Body.String(); !strings.Contains(body, "No database open") {
-		t.Errorf("fel utskrift utan databas: %q", body)
+	if got := strings.Join(datum, " "); got != "2021-09-01 2021-10-01 2021-11-01" {
+		t.Errorf("tillfällen %q, förväntade 2021-09-01 2021-10-01 2021-11-01", got)
 	}
 }
 
@@ -466,7 +434,7 @@ func TestFastTransaktionTyper(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	showFastaTransaktioner(rec, db, true)
+	showFastaTransaktioner(rec, db)
 	body := rec.Body.String()
 	for _, want := range []string{`action="/editfastink"`, `action="/editfastutg"`, "Fast Utgift (räkning)"} {
 		if !strings.Contains(body, want) {
@@ -597,7 +565,7 @@ func TestFastaKontrollnrNullLasesRatt(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	showFastaTransaktioner(rec, db, true)
+	showFastaTransaktioner(rec, db)
 	body := rec.Body.String()
 	if strings.Count(body, "2020-12-31") != 1 || strings.Count(body, "(räkning)") != 1 {
 		t.Errorf("TillDatum/Rakning från rad 1 följer med till andra rader: %q", body)
