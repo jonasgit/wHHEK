@@ -160,3 +160,54 @@ func TestAktiveraDBUtanDtbVer(t *testing.T) {
 		t.Errorf("startsidan visar inte rapporten: %s", body)
 	}
 }
+
+// Belopp som äldre versioner sparade som text i SQLite görs om till tal.
+func TestBeloppTillTal(t *testing.T) {
+	t.Parallel()
+	if JetDBSupport {
+		t.Skip("gäller SQLite")
+	}
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "belopp.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := InitiateDB(db); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []string{"50,25", "1 000,50", "", "100", "abc"} {
+		mustExec(t, db, "INSERT INTO Transaktioner (Typ, Belopp) VALUES ('Inköp', '"+b+"')")
+	}
+	mustExec(t, db, "UPDATE Konton SET Saldo = '-42,30'")
+
+	r, err := kompletteraDB(db, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Ändringar) != 2 || !strings.Contains(r.Ändringar[0], "3 belopp i Transaktioner.Belopp") ||
+		!strings.Contains(r.Ändringar[1], "1 belopp i Konton.Saldo") {
+		t.Errorf("ändringar: %q", r.Ändringar)
+	}
+	if len(r.Varningar) != 1 || !strings.Contains(r.Varningar[0], `"abc"`) {
+		t.Errorf("varningar: %q", r.Varningar)
+	}
+
+	var text int
+	var summa float64
+	if err := db.QueryRow("SELECT COUNT(*) FROM Transaktioner WHERE typeof(Belopp) = 'text'").Scan(&text); err != nil || text != 1 {
+		t.Errorf("belopp kvar som text: %d %v", text, err)
+	}
+	if err := db.QueryRow("SELECT SUM(Belopp) FROM Transaktioner WHERE Belopp <> 'abc'").Scan(&summa); err != nil || summa != 1150.75 {
+		t.Errorf("summa %v, förväntade 1150.75 (%v)", summa, err)
+	}
+	var saldo float64
+	if err := db.QueryRow("SELECT Saldo FROM Konton").Scan(&saldo); err != nil || saldo != -42.3 {
+		t.Errorf("saldo %v (%v)", saldo, err)
+	}
+
+	// Andra gången finns inget att göra om, men varningen står kvar.
+	r, err = kompletteraDB(db, false)
+	if err != nil || len(r.Ändringar) != 0 || len(r.Varningar) != 1 {
+		t.Errorf("andra körningen: %+v %v", r, err)
+	}
+}

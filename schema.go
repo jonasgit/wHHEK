@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+
+	"github.com/shopspring/decimal" // MIT License
 )
 
 // Databasens struktur, en gemensam beskrivning för SQLite och Access (Jet).
@@ -459,7 +461,79 @@ func kompletteraDB(q dbConn, jet bool) (SchemaRapport, error) {
 		kompletteraIndexJet(q, nyPK, &r)
 		return r, nil
 	}
+	if err := beloppTillTal(q, &r); err != nil {
+		return r, err
+	}
 	return r, kompletteraIndexSQLite(q, &r)
+}
+
+// textbelopp tolkar ett belopp som sparats som text, t.ex. "50,25" eller
+// "1 000,25". Tom text blir 0. ok=false om texten inte är ett tal.
+func textbelopp(s string) (decimal.Decimal, bool) {
+	s = strings.NewReplacer(" ", "", "\u00a0", "", ",", ".").Replace(strings.TrimSpace(s))
+	if s == "" {
+		return decimal.Zero, true
+	}
+	d, err := decimal.NewFromString(s)
+	return d, err == nil
+}
+
+// beloppTillTal gör om belopp som sparats som text i en SQLite-databas till
+// tal. Äldre versioner av wHHEK sparade ibland belopp med decimalkomma, och
+// SQLite behåller då värdet som text: det sorteras och jämförs som text och
+// räknas fel i SUM. Text som inte är ett tal lämnas kvar och ger en varning.
+func beloppTillTal(q dbConn, r *SchemaRapport) error {
+	for _, t := range dbTabeller {
+		for _, k := range t.Kolumner {
+			if k.Jet != "CURRENCY" && k.Jet != "SINGLE" {
+				continue
+			}
+			rows, err := q.Query("SELECT rowid, [" + k.Namn + "] FROM [" + t.Namn + "] WHERE typeof([" + k.Namn + "]) = 'text'")
+			if err != nil {
+				return fmt.Errorf("kunde inte läsa %s.%s: %w", t.Namn, k.Namn, err)
+			}
+			type rad struct {
+				id    int64
+				värde string
+			}
+			var rader []rad
+			for rows.Next() {
+				var x rad
+				if err := rows.Scan(&x.id, &x.värde); err != nil {
+					rows.Close()
+					return fmt.Errorf("kunde inte läsa %s.%s: %w", t.Namn, k.Namn, err)
+				}
+				rader = append(rader, x)
+			}
+			err = rows.Err()
+			rows.Close()
+			if err != nil {
+				return fmt.Errorf("kunde inte läsa %s.%s: %w", t.Namn, k.Namn, err)
+			}
+
+			antal := 0
+			var trasiga []string
+			for _, x := range rader {
+				d, ok := textbelopp(x.värde)
+				if !ok {
+					trasiga = append(trasiga, fmt.Sprintf("%q", x.värde))
+					continue
+				}
+				// Kolumnen har numerisk typ, så SQLite sparar "50.25" som tal.
+				if _, err := q.Exec("UPDATE ["+t.Namn+"] SET ["+k.Namn+"] = ? WHERE rowid = ?", d.String(), x.id); err != nil {
+					return fmt.Errorf("kunde inte ändra %s.%s: %w", t.Namn, k.Namn, err)
+				}
+				antal++
+			}
+			if antal > 0 {
+				r.ändrat("%d belopp i %s.%s var sparade som text och gjordes om till tal.", antal, t.Namn, k.Namn)
+			}
+			if len(trasiga) > 0 {
+				r.varna("%d värden i %s.%s är text som inte är belopp och lämnades orörda: %s", len(trasiga), t.Namn, k.Namn, strings.Join(trasiga, ", "))
+			}
+		}
+	}
+	return nil
 }
 
 func tabellenÄrTom(q dbConn, table string) (bool, error) {
