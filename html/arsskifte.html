@@ -1,0 +1,68 @@
+{{/* -*- coding: utf-8 -*- */}}
+{{/* Årsskiftesrutin (/arsskifte). Utan htmx fungerar formulären som vanliga
+     POST; med htmx byts bara resultatrutan (#resultat) ut. */}}
+{{define "arsskifte_page"}}<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Årsskiftesrutin</title>
+<script src="/htmx.js"></script>
+<style>
+.error { color: red; font-weight: bold }
+fieldset { margin-bottom: 1em; max-width: 40em }
+</style>
+</head>
+<body>
+<h1>{{.Database}}</h1>
+<h2>Årsskiftesrutin</h2>
+{{if .HasDB}}
+<p>Utför årsskiftesrutinen vid nytt år. Den sparar varje kontos aktuella saldo
+  som saldo vid årets början och lägger upp budgeten för det nya året.
+  Transaktioner ändras inte.</p>
+
+<div id="resultat">{{template "arsskifte_result" .}}</div>
+
+<fieldset>
+  <legend>1. Säkerhetskopiera</legend>
+  <p><strong>Tag en säkerhetskopia innan du kör årsskiftesrutinen.</strong>
+    Kopian sparas bredvid databasen med datum och tid i namnet och kan öppnas
+    från startsidan.</p>
+  <form method="POST" action="/arsskifte" hx-post="/arsskifte" hx-target="#resultat">
+    <input type="hidden" name="action" value="backup">
+    <input type="submit" value="Säkerhetskopiera">
+  </form>
+</fieldset>
+
+<fieldset>
+  <legend>2. Budget för det nya året</legend>
+  <form method="POST" action="/arsskifte" hx-post="/arsskifte" hx-target="#resultat"
+        hx-confirm="Utför årsskiftesrutinen? Har du tagit en säkerhetskopia?">
+    <input type="hidden" name="action" value="utfor">
+    <p>
+      <input type="radio" id="bnoll" name="budget" value="noll"{{if eq .Budgetval "noll"}} checked{{end}}>
+      <label for="bnoll">Nollställ budget</label> &ndash; alla månader sätts till 0.<br>
+      <input type="radio" id="bbudget" name="budget" value="budget"{{if eq .Budgetval "budget"}} checked{{end}}>
+      <label for="bbudget">Föregående års budget</label> &ndash; budgeten behålls som den är.<br>
+      <input type="radio" id="butfall" name="budget" value="utfall"{{if eq .Budgetval "utfall"}} checked{{end}}>
+      <label for="butfall">Föregående års utfall</label> &ndash; varje budgetpost får
+      summan av årets transaktioner med samma Vad, månad för månad.
+    </p>
+    <p>
+      <label for="year">År för utfall:</label>
+      <input type="text" id="year" name="year" value="{{.Year}}" size="4" maxlength="4">
+      (används bara för "Föregående års utfall")
+    </p>
+    <p>Alla konton får sitt nuvarande saldo sparat som startsaldo vid årsskiftet.</p>
+    <input type="submit" value="Utför årsskiftesrutin">
+  </form>
+</fieldset>
+{{else}}
+<p>Ingen databas är öppen.</p>
+{{end}}
+<p><a href="summary">Översikt</a></p>
+</body>
+</html>
+{{end}}
+
+{{define "arsskifte_result"}}{{if .ErrorMessage}}<p class="error">{{.ErrorMessage}}</p>{{end}}
+{{if .Message}}<p>{{.Message}}</p>{{end}}{{end}}

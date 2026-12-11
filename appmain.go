@@ -65,6 +65,7 @@ func main() {
 	http.HandleFunc("/personer", hanterapersoner)
 	http.HandleFunc("/konton", hanterakonton)
 	http.HandleFunc("/budget", hanteraBudget)
+	http.HandleFunc("/arsskifte", hanteraArsskifte)
 	http.HandleFunc("/yresult", hanteraYResult)
 	http.HandleFunc("/y3result", hanteraY3Result)
 	http.HandleFunc("/y10result", hanteraY10Result)
