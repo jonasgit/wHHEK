@@ -120,7 +120,15 @@ func skapaPlats(db *sql.DB, namn string, gironum string, acctype bool, refacc st
 		refacc = " "
 	}
 
-	_, err := db.ExecContext(ctx,
+	finns, err := namnUpptaget(ctx, db, "Platser", "Namn", namn, -1)
+	if err != nil {
+		return err
+	}
+	if finns {
+		return fmt.Errorf("det finns redan en plats %s", namn)
+	}
+
+	_, err = db.ExecContext(ctx,
 		`INSERT INTO Platser (Namn,Gironummer,Typ,RefKonto) VALUES (?, ?, ?, ?)`, namn, gironum, "", refacc)
 	return err
 }
@@ -129,7 +137,15 @@ func updatePlats(db *sql.DB, lopnr int, namn string, gironum string, acctype str
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	_, err := db.ExecContext(ctx,
+	finns, err := namnUpptaget(ctx, db, "Platser", "Namn", namn, lopnr)
+	if err != nil {
+		return err
+	}
+	if finns {
+		return fmt.Errorf("det finns redan en plats %s", namn)
+	}
+
+	_, err = db.ExecContext(ctx,
 		`UPDATE Platser SET Namn = ?, Gironummer = ?, Typ = ?, RefKonto = ? WHERE (Löpnr=?)`, namn, gironum, acctype, refacc, lopnr)
 	return err
 }

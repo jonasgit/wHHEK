@@ -250,11 +250,18 @@ func addKonto(Benamning string, StartSaldo decimal.Decimal, StartManad string, d
 		return err
 	}
 
+	finns, err := namnUpptaget(ctx, db, "Konton", "Benämning", Benamning, -1)
+	if err != nil {
+		return err
+	}
+	if finns {
+		return fmt.Errorf("det finns redan ett konto %s", Benamning)
+	}
+
 	_, err = db.ExecContext(ctx,
 		`INSERT INTO Konton(KontoNummer,Benämning,Saldo,StartSaldo,SaldoArsskifte,StartManad,ArsskifteManad) VALUES (?, ?, ?, ?, ?, ?, ?)`, 0, Benamning, startSaldo, startSaldo, startSaldo, StartManad, StartManad)
-
 	if err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("kunde inte lägga till konto: %w", err)
 	}
 	return nil
 }
@@ -285,11 +292,19 @@ func updateKonto(lopnr int, Benamning string, StartSaldo string, StartManad stri
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	finns, err := namnUpptaget(ctx, db, "Konton", "Benämning", Benamning, lopnr)
+	if err != nil {
+		return fmt.Sprintf("Konto %s uppdaterades inte: %v.", Benamning, err)
+	}
+	if finns {
+		return fmt.Sprintf("Konto %s uppdaterades inte: det finns redan ett konto %s.", Benamning, Benamning)
+	}
+
 	_, err = db.ExecContext(ctx,
 		`UPDATE Konton SET Benämning = ?, StartSaldo = ?, StartManad = ? WHERE (Löpnr=?)`, Benamning, AmountStr2DBStr(SanitizeAmount(StartSaldo)), StartManad, lopnr)
-
 	if err != nil {
-		log.Fatal(err)
+		log.Printf("updateKonto: %v", err)
+		return fmt.Sprintf("Konto %s uppdaterades inte: %v.", Benamning, err)
 	}
 	return fmt.Sprintf("Konto %s uppdaterad.", Benamning)
 }

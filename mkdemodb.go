@@ -597,7 +597,9 @@ func createDemoDB(filename string) {
 		}
 		db = openJetDB(filename, false)
 	} else {
-		SkapaTomDB(filename)
+		if err := SkapaTomDB(filename); err != nil {
+			log.Fatal(err)
+		}
 		if db != nil {
 			db.SetMaxOpenConns(1) // pragman gäller per anslutning
 			if _, err := db.Exec("PRAGMA synchronous=OFF"); err != nil {

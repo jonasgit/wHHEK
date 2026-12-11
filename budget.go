@@ -256,11 +256,11 @@ func newBudgetForm() *BudgetEditForm {
 // checkBudgetTypUnik ger fel om någon annan budgetpost än den med löpnr
 // lopnr redan har Typ typ. Ange lopnr -1 för en ny post.
 func checkBudgetTypUnik(ctx context.Context, db *sql.DB, typ string, lopnr int) error {
-	var antal int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM Budget WHERE Typ = ? AND Löpnr <> ?`, typ, lopnr).Scan(&antal); err != nil {
-		return fmt.Errorf("kunde inte läsa budgettabellen: %w", err)
+	finns, err := namnUpptaget(ctx, db, "Budget", "Typ", typ, lopnr)
+	if err != nil {
+		return err
 	}
-	if antal > 0 {
+	if finns {
 		return fmt.Errorf("det finns redan en budgetpost %s", typ)
 	}
 	return nil

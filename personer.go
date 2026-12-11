@@ -159,7 +159,15 @@ func skapaPerson(db *sql.DB, namn string, birth int, sex string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	_, err := db.ExecContext(ctx,
+	finns, err := namnUpptaget(ctx, db, "Personer", "Namn", namn, -1)
+	if err != nil {
+		return err
+	}
+	if finns {
+		return fmt.Errorf("det finns redan en person %s", namn)
+	}
+
+	_, err = db.ExecContext(ctx,
 		`INSERT INTO Personer(Namn, Född, Kön) VALUES (?, ?, ?)`, namn, birth, sex)
 
 	if err != nil {
@@ -194,12 +202,21 @@ func updatePerson(w http.ResponseWriter, lopnr int, namn string, birth string, s
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	_, err := db.ExecContext(ctx,
-		`UPDATE Personer SET Namn = ?, Född = ?, Kön = ? WHERE (Löpnr=?)`, namn, birth, sex, lopnr)
-
+	finns, err := namnUpptaget(ctx, db, "Personer", "Namn", namn, lopnr)
 	if err != nil {
-		// Use http.Error instead of log.Fatal
-		http.Error(w, fmt.Sprintf("Could not update person: %v", err), http.StatusInternalServerError)
+		personerMsg(w, "Personen uppdaterades inte: %v.", err)
+		return
+	}
+	if finns {
+		personerMsg(w, "Personen uppdaterades inte: det finns redan en person %s.", namn)
+		return
+	}
+
+	_, err = db.ExecContext(ctx,
+		`UPDATE Personer SET Namn = ?, Född = ?, Kön = ? WHERE (Löpnr=?)`, namn, birth, sex, lopnr)
+	if err != nil {
+		log.Printf("updatePerson: %v", err)
+		personerMsg(w, "Personen uppdaterades inte: %v.", err)
 		return
 	}
 	personerMsg(w, "Person %s uppdaterad.", namn)

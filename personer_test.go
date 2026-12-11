@@ -64,10 +64,15 @@ func TestPersonDB2(t *testing.T) {
 	db := newTestDB(t, "prs3")
 
 	// Denna testen
-	_ = skapaPerson(db, "Namn Person", 1994, "Man")
-	_ = skapaPerson(db, "Namn Person", 1996, "Kvinna")
-	_ = skapaPerson(db, "Namn Person", 2004, "Man")
-	_ = skapaPerson(db, "Namn Person", 2006, "Kvinna")
+	_ = skapaPerson(db, "Namn Person1", 1994, "Man")
+	_ = skapaPerson(db, "Namn Person2", 1996, "Kvinna")
+	_ = skapaPerson(db, "Namn Person3", 2004, "Man")
+	_ = skapaPerson(db, "Namn Person4", 2006, "Kvinna")
+
+	// Samma namn igen ska inte läggas till.
+	if err := skapaPerson(db, "Namn Person1", 1990, "Man"); err == nil {
+		t.Error("dubblett av person lades till")
+	}
 
 	antal := antalPersoner(db)
 
@@ -162,8 +167,12 @@ func TestPersonerMallar(t *testing.T) {
 	check(rec.Body.String(), "Lägg till person<br>", `<option value="Kvinna">`, `value="add"`)
 
 	rec = httptest.NewRecorder()
+	addPerson(rec, `Tim "<b>"`, "2000", "Kvinna", db)
+	check(rec.Body.String(), "Person Tim &#34;&lt;b&gt;&#34; tillagd.<br>")
+
+	rec = httptest.NewRecorder()
 	addPerson(rec, namn, "2000", "Kvinna", db)
-	check(rec.Body.String(), "Person Tom &#34;&lt;b&gt;&#34; tillagd.<br>")
+	check(rec.Body.String(), "det finns redan en person Tom &#34;&lt;b&gt;&#34;")
 
 	rec = httptest.NewRecorder()
 	addPerson(rec, "X", "inget år", "Man", db)

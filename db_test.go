@@ -52,7 +52,7 @@ func newTestDB(t *testing.T, name string) *sql.DB {
 		t.Log("Jet NOT Supported.")
 		conn, err = sql.Open("sqlite3", filename)
 		if err == nil {
-			InitiateDB(conn)
+			err = InitiateDB(conn)
 		}
 	}
 	if err != nil || conn == nil {
@@ -116,7 +116,9 @@ func TestOpenDB(t *testing.T) {
 	} else {
 		t.Log("Jet NOT Supported.")
 		filename = filename + "db"
-		SkapaTomDB(filename)
+		if err := SkapaTomDB(filename); err != nil {
+			t.Fatal(err)
+		}
 		closeDB() // SkapaTomDB leaves the new database open in the global db
 
 		// Check open succeeds

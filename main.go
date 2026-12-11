@@ -556,7 +556,11 @@ func createdb(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	SkapaTomDB(filename + ".db")
+	if err := SkapaTomDB(filename + ".db"); err != nil {
+		log.Println("createdb:", err)
+		renderMain(w, "message", MessageData{Text: "Kunde inte skapa databasen: ", Filnamn: err.Error(), Para: true, Back: true})
+		return
+	}
 	renderMain(w, "message", MessageData{Text: "Databas skapad: ", Filnamn: filename, Para: true, Back: true})
 }
 

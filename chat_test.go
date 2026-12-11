@@ -292,7 +292,9 @@ func newSQLiteChatDatabase(t *testing.T, filename string) (*chatDatabase, *sql.D
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	InitiateDB(conn)
+	if err := InitiateDB(conn); err != nil {
+		t.Fatal(err)
+	}
 	return chatSQLiteDatabase(path), conn
 }
 
@@ -1161,7 +1163,9 @@ func TestChatBackgroundMatchesDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	InitiateDB(db)
+	if err := InitiateDB(db); err != nil {
+		t.Fatal(err)
+	}
 
 	actual := map[string]string{}
 	tables, err := db.Query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")

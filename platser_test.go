@@ -117,8 +117,12 @@ func TestPlatserDB4(t *testing.T) {
 	namn := "Tom € Räksmörgås"
 	gironummer := "12345-7"
 	kontokort := false
-	_ = skapaPlats(db, namn, gironummer, kontokort, "")
-	// TODO: skapaPlats(namn, gironummer, kontokort, "") // This should fail and report error due to duplicated name
+	if err := skapaPlats(db, namn, gironummer, kontokort, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := skapaPlats(db, namn, gironummer, kontokort, ""); err == nil {
+		t.Error("dubblett av plats lades till")
+	}
 
 	antal := antalPlatser(db)
 
