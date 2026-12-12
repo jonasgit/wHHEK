@@ -150,26 +150,17 @@ func updatePlats(db *sql.DB, lopnr int, namn string, gironum string, acctype str
 	return err
 }
 
-func hanteraplatser(w http.ResponseWriter, req *http.Request) {
-	// First try to load from file system (for development)
-	tmpl, err := template.ParseFiles("templates/platser.html")
-	if err != nil {
-		// Fall back to embedded template
-		tmpl, err = template.New("platser.html").ParseFS(htmlTemplates, "html/platser.html")
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-	}
+// platserTemplate är mallen för platssidan (html/platser.html).
+var platserTemplate = template.Must(template.New("platser.html").ParseFS(htmlTemplates, "html/platser.html"))
 
+func hanteraplatser(w http.ResponseWriter, req *http.Request) {
 	data := PlatserTemplateData{
 		DatabaseName: currentDatabase,
 		Platser:      getPlatser(db),
 		Kontonamn:    getAccNames(),
 	}
 
-	err = req.ParseForm()
-	if err != nil {
+	if err := req.ParseForm(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -226,7 +217,7 @@ func hanteraplatser(w http.ResponseWriter, req *http.Request) {
 		data.Platser = getPlatser(db)
 	}
 
-	if err := tmpl.Execute(w, data); err != nil {
+	if err := platserTemplate.Execute(w, data); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }
