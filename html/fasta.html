@@ -1,0 +1,276 @@
+<!-- //-*- coding: utf-8 -*- -->
+{{/* Alla sidor för fasta transaktioner. Sida (*fastSida) avgör sorten:
+     utgift, inkomst eller överföring. */}}
+
+{{/* Sidhuvud (FastaHuvud). Med Sida visas knappen för en ny fast transaktion. */}}
+{{define "huvud"}}<!DOCTYPE html>
+<html lang="sv">
+<head>
+<style>
+table,th,td { border: 1px solid black }
+</style>
+</head>
+<body>
+<h1>Databasnamn: {{.CurrDBName}}</h1>
+<h1>{{.Rubrik}}</h1>
+{{with .Sida}}
+<form method="POST" action="{{.URL}}">
+  <input type="hidden" name="transtyp" value="Ny">
+  <input type="submit" value="Ny {{.Namn}}">
+</form>
+{{end}}
+{{end}}
+
+{{define "fot"}}
+<a href="summary">Översikt</a>
+</body>
+</html>
+{{end}}
+
+{{/* Alla fasta transaktioner (Fasta1Data). */}}
+{{define "alla"}}
+<p>{{ .Antal }} fasta transaktioner</p>
+
+<table style="width:100%">
+  <tr>
+    <th>Löpnr</th>
+    <th>Sort</th>
+    <th>Frånkonto</th>
+    <th>Tillkonto/Plats</th>
+    <th>Belopp</th>
+    <th>Datum</th>
+    <th>Hur Ofta</th>
+    <th>Vad</th>
+    <th>Vem</th>
+    <th>Kontrollnr</th>
+    <th>Till datum</th>
+    <th>Räkning</th>
+    <th>Agera</th>
+  </tr>
+
+  {{range .Transaktioner}}
+  <tr>
+    <td>{{ .Löpnr }}</td>
+    <td>{{ .Sort }}</td>
+    <td>{{ .FranKonto }}</td>
+    <td>{{ .TillKonto }}</td>
+    <td>{{ .Belopp }}</td>
+    <td>{{ .Datum }}</td>
+    <td>{{ .HurOfta }}</td>
+    <td>{{ .Vad }}</td>
+    <td>{{ .Vem }}</td>
+    <td>{{ .Kontrollnr }}</td>
+    <td>{{ .TillDatum }}</td>
+    <td>{{ .Rakning }}</td>
+    <td>
+      <form method="POST" action="{{ .EditURL }}">
+        <input type="hidden" id="transtyp" name="transtyp" value="FastTrans">
+        <input type="hidden" id="transid" name="transid" value="{{ .Löpnr }}">
+        <input type="submit" value="Redigera">
+      </form>
+
+    </td>
+  </tr>
+  {{end}}
+
+</table>
+{{end}}
+
+{{/* Fasta transaktioner av en sort (FastaListaData). */}}
+{{define "lista"}}{{$s := .Sida}}
+<p>{{ .Antal }} {{$s.Plural}}</p>
+
+<table style="width:100%">
+  <tr>
+    <th>Löpnr</th>
+    {{if $s.Utgift}}<th>Frånkonto</th>{{end}}
+    {{if $s.Överföring}}<th>Frånkonto/Plats</th>{{end}}
+    <th>{{if $s.Utgift}}Tillkonto/Plats{{else}}Tillkonto{{end}}</th>
+    <th>Belopp</th>
+    <th>Datum</th>
+    <th>Hur Ofta</th>
+    {{if $s.Utgift}}<th>Vad</th>{{end}}
+    {{if $s.Inkomst}}<th>Inkomst/Vad</th>{{end}}
+    <th>Vem</th>
+    {{if $s.Utgift}}
+    <th>Kontrollnr</th>
+    <th>Till datum</th>
+    <th>Överförs till</th>
+    {{end}}
+    <th>Agera</th>
+  </tr>
+
+  {{range .Transaktioner}}
+  <tr>
+    <td>{{ .Löpnr }}</td>
+    {{if not $s.Inkomst}}<td>{{ .FranKonto }}</td>{{end}}
+    <td>{{ .TillKonto }}</td>
+    <td>{{ .Belopp }}</td>
+    <td>{{ .Datum }}</td>
+    <td>{{ .HurOfta }}</td>
+    {{if not $s.Överföring}}<td>{{ .Vad }}</td>{{end}}
+    <td>{{ .Vem }}</td>
+    {{if $s.Utgift}}
+    <td>{{ .Kontrollnr }}</td>
+    <td>{{ .TillDatum }}</td>
+    <td>{{if .Räkning}}Räkningar (registreras som vanlig fast utgift i wHHEK){{else}}Registrera{{end}}</td>
+    {{end}}
+    <td>
+      <form method="POST" action="{{$s.URL}}">
+        <input type="hidden" id="transtyp" name="transtyp" value="FastTrans">
+        <input type="hidden" id="transid" name="transid" value="{{ .Löpnr }}">
+        <input type="submit" value="Redigera">
+      </form>
+      <form method="POST" action="{{$s.URL}}" onsubmit="return confirm('Är du säker på att du vill ta bort {{$s.Bestämd}}?')">
+        <input type="hidden" name="action" value="delete">
+        <input type="hidden" name="lopnr" value="{{ .Löpnr }}">
+        <input type="submit" value="Ta bort">
+      </form>
+    </td>
+  </tr>
+  {{end}}
+
+</table>
+{{end}}
+
+{{/* Formulär för en ny eller ändrad fast transaktion (Fasta6Data). */}}
+{{define "formulär"}}{{$s := .Sida}}
+<p>{{if .Ny}}Ny {{$s.Namn}}{{else}}Redigera {{$s.Namn}}{{end}}</p>
+
+<form method="POST" action="{{$s.URL}}">
+  {{if not $s.Inkomst}}
+  <label for="fromAcc">Från konto:</label>
+  <select name="fromAcc" id="fromAcc">
+    {{range .KontonamnLista}}
+    <option {{ if eq . $.Transaktion.FranKonto }}selected{{ end }} value="{{.}}">{{.}}</option>
+    {{end}}
+  </select>
+  {{end}}
+  {{if $s.Utgift}}
+  <label for="toAcc">Till plats:</label>
+  <select name="toAcc" id="toAcc">
+    {{range .PlatserLista}}
+    <option {{ if eq . $.Transaktion.TillKonto }}selected{{ end }} value="{{.}}">{{.}}</option>
+    {{end}}
+  </select>
+  {{else}}
+  <label for="toAcc">Till konto:</label>
+  <select name="toAcc" id="toAcc">
+    {{range .KontonamnLista}}
+    <option {{ if eq . $.Transaktion.TillKonto }}selected{{ end }} value="{{.}}">{{.}}</option>
+    {{end}}
+  </select>
+  {{end}}
+  <label for="date">Datum:</label>
+  <input type="date" id="date" name="date" value="{{.Transaktion.Datum}}" title="Datum">
+  <label for="hurofta">Hur ofta:</label>
+  <select name="hurofta" id="hurofta">
+    {{range .PeriodLista}}
+    <option {{ if eq . $.Transaktion.HurOfta }}selected{{ end }} value="{{.}}">{{.}}</option>
+    {{end}}
+  </select>
+  {{if $s.Utgift}}
+  <label for="tilldatum">Till datum (tomt eller --- om den inte upphör):</label>
+  <input type="text" id="tilldatum" name="tilldatum" value="{{.Transaktion.TillDatum}}" placeholder="ÅÅÅÅ-MM-DD">
+  <label for="what">Vad:</label>
+  <select name="what" id="what">
+    {{range .VadUtgiftLista}}
+    <option {{ if eq . $.Transaktion.Vad }}selected{{ end }} value="{{.}}">{{.}}</option>
+    {{end}}
+  </select>
+  {{end}}
+  {{if $s.Inkomst}}
+  <label for="what">Inkomst/Vad:</label>
+  <select name="what" id="what">
+    {{range .VadInkomstLista}}
+    <option {{ if eq . $.Transaktion.Vad }}selected{{ end }} value="{{.}}">{{.}}</option>
+    {{end}}
+  </select>
+  {{end}}
+  <label for="who">Vem:</label>
+  <select name="who" id="who">
+    {{range .PersonerLista}}
+    <option {{ if eq . $.Transaktion.Vem }}selected{{ end }} value="{{.}}">{{.}}</option>
+    {{end}}
+  </select>
+  <label for="amount">Summa:</label>
+  <input type="text" id="amount" name="amount" value="{{.Transaktion.Belopp}}" >
+  {{if $s.Utgift}}
+  <label for="rakning">Överförs till:</label>
+  <select name="rakning" id="rakning">
+    <option {{ if eq .Transaktion.Rakning "J" "j" }}selected{{ end }} value="J">Räkningar</option>
+    <option {{ if eq .Transaktion.Rakning "N" "n" }}selected{{ end }} value="N">Registrera</option>
+  </select>
+  {{end}}
+  {{if and .Ny (not $s.Överföring)}}
+  <label for="budget">Uppdatera budget:</label>
+  <input type="checkbox" id="budget" name="budget" value="J" {{if .UppdateraBudget}}checked{{end}}
+         title="Lägg beloppet till budgetposten med samma namn, från startmånaden och varje period till och med december">
+  {{end}}
+  {{if .Ny}}
+  <input type="hidden" id="action" name="action" value="add">
+  <input type="submit" value="Lägg till">
+  {{else}}
+  <input type="hidden" id="lopnr" name="lopnr" value="{{.Transaktion.Löpnr}}">
+  <input type="hidden" id="action" name="action" value="update">
+  <input type="submit" value="Uppdatera">
+  {{end}}
+</form>
+<p>
+{{end}}
+
+{{/* Registrera fasta transaktioner (FastaRegData), som Registrera-fönstret i
+     Hogia Hemekonomi: datum, belopp och text kan ändras innan registreringen. */}}
+{{define "registrera"}}
+{{if .Fel}}<p><b>{{.Fel}}</b></p>{{end}}
+{{if .Resultat}}
+<h2>Resultat</h2>
+<table style="width:100%">
+  <tr><th>Löpnr</th><th>Sort</th><th>Vad</th><th>Schemalagt</th><th>Datum</th><th>Belopp</th><th>Resultat</th></tr>
+  {{range .Resultat}}
+  <tr><td>{{.Lopnr}}</td><td>{{.T.Sort}}</td><td>{{.T.Vad}}</td><td>{{.Schemalagt}}</td><td>{{.RegDatum}}</td><td>{{.Belopp}}</td><td>{{.Resultat}}</td></tr>
+  {{end}}
+</table>
+{{end}}
+
+{{if .Tillfällen}}
+<p>{{len .Tillfällen}} fasta transaktioner till och med {{.Till}} väntar på att hanteras.
+Ändra datum, belopp och text om det behövs. Ändringarna gäller bara den här gången;
+den fasta transaktionen ändras inte. Hoppa över flyttar fram datumet utan att något
+registreras. Vänta låter tillfället (och senare tillfällen av samma fasta transaktion)
+vara kvar till nästa gång.</p>
+<form method="POST" action="/fixedtrans">
+  <input type="hidden" name="action" value="registrera">
+  <input type="hidden" name="n" value="{{len .Tillfällen}}">
+  <table style="width:100%">
+    <tr>
+      <th>Löpnr</th><th>Sort</th><th>Från konto</th><th>Till konto/Plats</th><th>Vad</th><th>Vem</th>
+      <th>Schemalagt</th><th>Hur ofta</th><th>Åtgärd</th><th>Datum</th><th>Belopp</th><th>Text</th>
+    </tr>
+    {{range .Tillfällen}}
+    <tr>
+      <td>{{.Lopnr}}<input type="hidden" name="l{{.Nr}}" value="{{.Lopnr}}"><input type="hidden" name="s{{.Nr}}" value="{{.Schemalagt}}"></td>
+      <td>{{.T.Sort}}</td><td>{{.T.FranKonto}}</td><td>{{.T.TillKonto}}</td><td>{{.T.Vad}}</td><td>{{.T.Vem}}</td>
+      <td>{{.Schemalagt}}</td><td>{{.T.HurOfta}}</td>
+      {{if .Fel}}
+      <td colspan="4">Kan inte registreras: {{.Fel}}. <a href="{{.T.EditURL}}?transtyp=FastTrans&amp;transid={{.Lopnr}}">Rätta den fasta transaktionen</a>.
+        <input type="hidden" name="v{{.Nr}}" value="vänta"></td>
+      {{else}}
+      <td><select name="v{{.Nr}}">
+        <option value="registrera" {{if eq .Val "registrera"}}selected{{end}}>Registrera</option>
+        <option value="hoppa" {{if eq .Val "hoppa"}}selected{{end}}>Hoppa över</option>
+        <option value="vänta" {{if eq .Val "vänta"}}selected{{end}}>Vänta</option>
+      </select></td>
+      <td><input type="date" name="d{{.Nr}}" value="{{.RegDatum}}"></td>
+      <td><input type="text" name="b{{.Nr}}" value="{{.Belopp}}" size="10"></td>
+      <td><input type="text" name="t{{.Nr}}" value="{{.Text}}" maxlength="60"></td>
+      {{end}}
+    </tr>
+    {{end}}
+  </table>
+  <input type="submit" value="Registrera">
+</form>
+{{else}}
+<p>Inga fasta transaktioner till och med {{.Till}} väntar på att hanteras.</p>
+{{end}}
+{{end}}

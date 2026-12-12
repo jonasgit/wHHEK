@@ -9,7 +9,6 @@ package main
 import (
 	"database/sql"
 	"fmt"
-	"html/template"
 	"log"
 	"net/http"
 	"slices"
@@ -19,26 +18,97 @@ import (
 	"github.com/shopspring/decimal" // MIT License
 )
 
-// fastSida beskriver sidan för en sort av fasta transaktioner.
+// fastSida beskriver sidan för en sort av fasta transaktioner. Metoderna
+// används av mallarna i html/fasta.html.
 type fastSida struct {
-	kind     string // fixedInkomst, fixedUtgift eller fixedÖverföring
-	url      string
-	namn     string // t.ex. "fast utgift"
-	bestämd  string // t.ex. "den fasta utgiften"
-	formulär *template.Template
+	kind    string // fixedInkomst, fixedUtgift eller fixedÖverföring
+	url     string
+	namn    string // t.ex. "fast utgift"
+	bestämd string // t.ex. "den fasta utgiften"
+	plural  string // t.ex. "fasta utgifter"
+	rubrik  string
+	where   string // villkoret för sorten i Överföringar
 }
 
 var fastSidor = map[string]*fastSida{
 	fixedInkomst: {kind: fixedInkomst, url: "/editfastink", namn: "fast inkomst", bestämd: "den fasta inkomsten",
-		formulär: template.Must(template.New("fasta6ink").Parse(htmlfasta6ink))},
+		plural: "fasta inkomster", rubrik: "Hantera Fasta inkomster", where: "Vad <> '---' and FrånKonto = '---'"},
 	fixedUtgift: {kind: fixedUtgift, url: "/editfastutg", namn: "fast utgift", bestämd: "den fasta utgiften",
-		formulär: template.Must(template.New("fasta6").Parse(htmlfasta6))},
+		plural: "fasta utgifter", rubrik: "Hantera Fasta utgifter", where: "Vad <> '---' and FrånKonto <> '---'"},
 	fixedÖverföring: {kind: fixedÖverföring, url: "/editfastovf", namn: "fast överföring", bestämd: "den fasta överföringen",
-		formulär: template.Must(template.New("fasta6ovf").Parse(htmlfasta6ovf))},
+		plural: "fasta överföringar", rubrik: "Hantera Fasta överföringar", where: "Vad = '---' and FrånKonto <> '---'"},
 }
 
-// Fasta6Data är data till formulären html/fasta6*.html.
+func (s *fastSida) URL() string      { return s.url }
+func (s *fastSida) Namn() string     { return s.namn }
+func (s *fastSida) Bestämd() string  { return s.bestämd }
+func (s *fastSida) Plural() string   { return s.plural }
+func (s *fastSida) Inkomst() bool    { return s.kind == fixedInkomst }
+func (s *fastSida) Utgift() bool     { return s.kind == fixedUtgift }
+func (s *fastSida) Överföring() bool { return s.kind == fixedÖverföring }
+
+// sida är hela sidan för sorten: knappen Ny, formuläret (ny, ändra eller ta
+// bort) och listan med alla fasta transaktioner av sorten.
+func (s *fastSida) sida(w http.ResponseWriter, req *http.Request) {
+	visaFasta(w, "huvud", FastaHuvud{CurrDBName: currentDatabase, Rubrik: s.rubrik, Sida: s})
+	if !s.hanteraNyOchTaBort(w, req, db) {
+		if msg := s.spara(req, db); msg != "" {
+			writeMessage(w, msg)
+		}
+		s.redigera(w, req, db)
+	}
+	s.visaLista(w, db)
+	visaFasta(w, "fot", nil)
+}
+
+// spara sparar en ändrad fast transaktion (action "update") och returnerar ett
+// meddelande att visa (tomt om allt gick bra eller inget skulle sparas).
+func (s *fastSida) spara(req *http.Request, db *sql.DB) string {
+	if err := req.ParseForm(); err != nil {
+		return "Kunde inte läsa formulärdata."
+	}
+	if req.FormValue("action") != "update" {
+		return ""
+	}
+	lopnr, err := fixedTransID(req, "lopnr")
+	if err == nil {
+		switch s.kind {
+		case fixedInkomst:
+			err = updateFastInkHTML(lopnr, req, db)
+		case fixedUtgift:
+			err = updateFastUtgHTML(lopnr, req, db)
+		case fixedÖverföring:
+			err = updateFastOvfHTML(lopnr, req, db)
+		}
+	}
+	if err != nil {
+		return "Ändringen sparades inte: " + err.Error()
+	}
+	return ""
+}
+
+// FastaListaData är data till mallen "lista".
+type FastaListaData struct {
+	Sida          *fastSida
+	Antal         string
+	Transaktioner []transType
+}
+
+// visaLista visar de fasta transaktionerna av sidans sort, om det finns några.
+func (s *fastSida) visaLista(w http.ResponseWriter, db *sql.DB) {
+	lista, err := läsFasta(db, " WHERE "+s.where)
+	if err != nil {
+		writeMessage(w, "Kunde inte läsa de fasta transaktionerna: "+err.Error())
+		return
+	}
+	if len(lista) > 0 {
+		visaFasta(w, "lista", FastaListaData{Sida: s, Antal: strconv.Itoa(len(lista)), Transaktioner: lista})
+	}
+}
+
+// Fasta6Data är data till mallen "formulär".
 type Fasta6Data struct {
+	Sida            *fastSida
 	Ny              bool // ny fast transaktion (action "add") i stället för ändring ("update")
 	UppdateraBudget bool
 	Transaktion     transType
@@ -53,6 +123,7 @@ type Fasta6Data struct {
 
 func (s *fastSida) formulärData(t transType, ny bool, budget bool) Fasta6Data {
 	return Fasta6Data{
+		Sida:            s,
 		Ny:              ny,
 		UppdateraBudget: budget,
 		Transaktion:     t,
@@ -66,9 +137,7 @@ func (s *fastSida) formulärData(t transType, ny bool, budget bool) Fasta6Data {
 }
 
 func (s *fastSida) visaFormulär(w http.ResponseWriter, data Fasta6Data) {
-	if err := s.formulär.Execute(w, data); err != nil {
-		log.Println("visaFormulär:", err)
-	}
+	visaFasta(w, "formulär", data)
 }
 
 // redigera visar formuläret för en ny fast transaktion (transtyp Ny) eller för

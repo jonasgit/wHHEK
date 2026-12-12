@@ -490,7 +490,7 @@ func TestEditFastInkFormular(t *testing.T) {
 	req := httptest.NewRequest("POST", "/editfastink", strings.NewReader("transtyp=FastTrans&transid=1"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
-	editfastink(rec, req, db)
+	fastSidor[fixedInkomst].redigera(rec, req, db)
 	body := rec.Body.String()
 	for _, want := range []string{`action="/editfastink"`, `<option selected value="Varje månad">`, `value="Varje tertial"`} {
 		if !strings.Contains(body, want) {
@@ -504,7 +504,7 @@ func TestEditFastInkFormular(t *testing.T) {
 	form := "toAcc=Plånboken&date=2021-03-25&hurofta=Varje+kvartal&what=Lön&who=Gemensamt&amount=150&lopnr=1&action=update"
 	req = httptest.NewRequest("POST", "/editfastink", strings.NewReader(form))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if msg := r_e_fastink(req, db); msg != "" {
+	if msg := fastSidor[fixedInkomst].spara(req, db); msg != "" {
 		t.Fatal(msg)
 	}
 	ft := hämtaFastTransaktion(db, 1)

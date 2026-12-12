@@ -9,9 +9,7 @@ package main
 
 import (
 	"database/sql"
-	_ "embed"
 	"fmt"
-	"html/template"
 	"log"
 	"net/http"
 	"sort"
@@ -118,7 +116,12 @@ func (f FastTillfälle) nyckel() string { return strconv.Itoa(f.Lopnr) + "|" + f
 
 // läsAllaFasta läser alla fasta transaktioner.
 func läsAllaFasta(db *sql.DB) ([]transType, error) {
-	res, err := db.Query("SELECT Löpnr FROM Överföringar ORDER BY Löpnr")
+	return läsFasta(db, " ORDER BY Löpnr")
+}
+
+// läsFasta läser de fasta transaktioner som villkor (WHERE/ORDER BY) väljer.
+func läsFasta(db *sql.DB, villkor string) ([]transType, error) {
+	res, err := db.Query("SELECT Löpnr FROM Överföringar" + villkor)
 	if err != nil {
 		return nil, err
 	}
@@ -210,11 +213,6 @@ func registreringsTill() string {
 	return time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, now.Location()).Format("2006-01-02")
 }
 
-//go:embed html/fasta_reg.html
-var htmlfastareg string
-
-var fastaRegTmpl = template.Must(template.New("fasta_reg").Parse(htmlfastareg))
-
 type FastaRegData struct {
 	Till       string
 	Tillfällen []FastTillfälle
@@ -254,9 +252,7 @@ func hanteraRegistrering(w http.ResponseWriter, req *http.Request, db *sql.DB) {
 		}
 	}
 	data.Tillfällen = lista
-	if err := fastaRegTmpl.Execute(w, data); err != nil {
-		log.Println("hanteraRegistrering:", err)
-	}
+	visaFasta(w, "registrera", data)
 }
 
 // registreraFormulär kontrollerar hela formuläret och registrerar sedan

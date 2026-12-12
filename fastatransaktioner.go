@@ -8,6 +8,7 @@ import (
 	_ "embed"
 	"fmt"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"strconv"
@@ -280,10 +281,24 @@ func (t transType) EditURL() string {
 	}
 }
 
-//go:embed html/fasta1.html
-var htmlfasta1 string
+//go:embed html/fasta.html
+var htmlfasta string
 
-var fasta1Tmpl = template.Must(template.New("fasta1").Parse(htmlfasta1))
+// fastaTmpl är alla mallar för sidorna med fasta transaktioner.
+var fastaTmpl = template.Must(template.New("fasta").Parse(htmlfasta))
+
+func visaFasta(w io.Writer, namn string, data any) {
+	if err := fastaTmpl.ExecuteTemplate(w, namn, data); err != nil {
+		log.Println("visaFasta", namn+":", err)
+	}
+}
+
+// FastaHuvud är data till mallen "huvud". Med Sida visas knappen Ny.
+type FastaHuvud struct {
+	CurrDBName string
+	Rubrik     string
+	Sida       *fastSida
+}
 
 type Fasta1Data struct {
 	Antal         string
@@ -298,10 +313,7 @@ func showFastaTransaktioner(w http.ResponseWriter, db *sql.DB) {
 		writeMessage(w, "Kunde inte läsa de fasta transaktionerna: "+err.Error())
 		return
 	}
-	data := Fasta1Data{Antal: strconv.Itoa(len(alla)), Transaktioner: alla}
-	if err := fasta1Tmpl.Execute(w, data); err != nil {
-		log.Println("showFastaTransaktioner:", err)
-	}
+	visaFasta(w, "alla", Fasta1Data{Antal: strconv.Itoa(len(alla)), Transaktioner: alla})
 }
 
 // nästaKontrollnr är nästa lediga Kontrollnr för en fast inkomst eller utgift.
@@ -365,34 +377,10 @@ func registreraFastTransaktion(db *sql.DB, transid int) error {
 	return err
 }
 
-//go:embed html/fasta_footer.html
-var htmlfastafooter string
-
-//go:embed html/fasta4.html
-var htmlfasta4 string
-
-type Fasta4Data struct {
-	CurrDBName string
-	CurrDate   string
-}
-
 func fixedtransactionHTML(w http.ResponseWriter, req *http.Request) {
-	log.Println("fixedtransactionHTML start")
-	currentTime := time.Now()
-	currDate := currentTime.Format("2006-01-02")
-
-	t := template.New("Fasta4")
-	t, _ = t.Parse(htmlfasta4)
-	data := Fasta4Data{
-		CurrDBName: currentDatabase,
-		CurrDate:   currDate,
-	}
-	_ = t.Execute(w, data)
-
+	visaFasta(w, "huvud", FastaHuvud{CurrDBName: currentDatabase, Rubrik: "Registrera fasta transaktioner"})
 	hanteraRegistrering(w, req, db)
-
-	_, _ = fmt.Fprint(w, htmlfastafooter)
-	log.Println("fixedtransactionHTML slut")
+	visaFasta(w, "fot", nil)
 }
 
 func antalFastaTransaktioner(db *sql.DB) int {
@@ -458,33 +446,12 @@ func hämtaFastTransaktion(db *sql.DB, lopnr int) (result fixedtransaction) {
 	return result
 }
 
-//go:embed html/fasta3.html
-var htmlfasta3 string
-
-type Fasta3Data struct {
-	CurrDBName string
-	CurrDate   string
-}
-
 func editfixedtransactionHTML(w http.ResponseWriter, req *http.Request) {
-	log.Println("editfixedtransactionHTML start")
-	currentTime := time.Now()
-	currDate := currentTime.Format("2006-01-02")
-
-	t := template.New("Fasta3")
-	t, _ = t.Parse(htmlfasta3)
-	data := Fasta3Data{
-		CurrDBName: currentDatabase,
-		CurrDate:   currDate,
-	}
-	_ = t.Execute(w, data)
-
+	visaFasta(w, "huvud", FastaHuvud{CurrDBName: currentDatabase, Rubrik: "EDIT FIXED"})
 	// Redigering sker på sidan för sorten (fasta utgifter, inkomster eller
 	// överföringar), dit knapparna i listan leder.
 	showFastaTransaktioner(w, db)
-
-	_, _ = fmt.Fprint(w, htmlfastafooter)
-	log.Println("fixedtransactionHTML slut")
+	visaFasta(w, "fot", nil)
 }
 
 // fixedForm är fälten i formuläret för att ändra en fast transaktion.
