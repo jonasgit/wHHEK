@@ -109,4 +109,6 @@
 
 {{/* Footer Action Form */}}
 <form method="POST" action="/konton"><input type="hidden" id="action" name="action" value="addform"><input type="submit" value="Nytt konto"></form>
+<form method="POST" action="/konton"><input type="hidden" name="action" value="raknaom"><input type="submit" value="Räkna om saldon"
+  title="Räknar om varje kontos saldo från startsaldot och alla transaktioner. Behövs om saldot blivit fel, t.ex. efter att transaktioner ändrats eller raderats i en äldre version av wHHEK."></form>
 {{end}}

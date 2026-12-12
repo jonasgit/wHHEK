@@ -371,18 +371,29 @@ func r_e_transaction(w http.ResponseWriter, req *http.Request) {
 	}
 }
 
+// transaktionensKonton är från- och tillkonto (eller plats) för en transaktion.
+func transaktionensKonton(db *sql.DB, lopnr int) (string, string) {
+	var från, till []byte
+	if err := db.QueryRow(`SELECT FrånKonto, TillKonto FROM Transaktioner WHERE Löpnr = ?`, lopnr).Scan(&från, &till); err != nil {
+		log.Println("transaktionensKonton:", lopnr, err)
+	}
+	return toUtf8(från), toUtf8(till)
+}
+
 func raderaTransaction(w http.ResponseWriter, lopnr int, db *sql.DB) {
 	//fmt.Println("raderaTransaction lopnr: ", lopnr)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	från, till := transaktionensKonton(db, lopnr)
 	_, err := db.ExecContext(ctx,
 		`DELETE FROM transaktioner WHERE (Löpnr=?)`, lopnr)
 
 	if err != nil {
 		log.Panic(err)
 	}
+	räknaOmSaldon(db, från, till)
 	renderTrans(w, "trans_raderad", RaderaTransactionData{Lopnr: lopnr})
 }
 
@@ -736,6 +747,8 @@ func updateTransactionSQL(lopnr int, db *sql.DB, fromAcc string, toAcc string, t
 	if len(comment) < 1 {
 		comment = " "
 	}
+	// Transaktionen kan flyttas till andra konton: räkna om både de gamla och de nya.
+	gammalFrån, gammalTill := transaktionensKonton(db, lopnr)
 	_, err := db.ExecContext(ctx,
 		`UPDATE transaktioner SET FrånKonto = ?, TillKonto = ?, Typ = ?, Datum = ?, Vad = ?, Vem = ?, Belopp = ?, Fastöverföring = ?, "Text" = ? WHERE (Löpnr=?)`,
 		fromAcc,
@@ -752,6 +765,7 @@ func updateTransactionSQL(lopnr int, db *sql.DB, fromAcc string, toAcc string, t
 	if err != nil {
 		log.Panic(err)
 	}
+	räknaOmSaldon(db, gammalFrån, gammalTill, fromAcc, toAcc)
 	return err
 }
 

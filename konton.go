@@ -306,6 +306,8 @@ func updateKonto(lopnr int, Benamning string, StartSaldo string, StartManad stri
 		log.Printf("updateKonto: %v", err)
 		return fmt.Sprintf("Konto %s uppdaterades inte: %v.", Benamning, err)
 	}
+	// Startsaldot kan ha ändrats.
+	räknaOmSaldon(db, Benamning)
 	return fmt.Sprintf("Konto %s uppdaterad.", Benamning)
 }
 
@@ -324,6 +326,65 @@ func updateKontoSaldo(db *sql.DB, Benamning string, Saldo decimal.Decimal) {
 		log.Panic(err)
 	}
 	//fmt.Println("Konto uppdaterad, nytt saldo.", Benamning, amount)
+}
+
+// räknaOmSaldon räknar om och sparar saldot (Konton.Saldo) från startsaldot och
+// alla transaktioner, för de namn som är konton. Andra namn (platser, "---")
+// hoppas över. Saldot måste räknas om när en transaktion läggs till, ändras
+// eller tas bort, eftersom Hogia Hemekonomi och översikten läser det sparade saldot.
+func räknaOmSaldon(db *sql.DB, namn ...string) {
+	klara := map[string]bool{}
+	for _, n := range namn {
+		if n == "" || klara[n] {
+			continue
+		}
+		klara[n] = true
+		var antal int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM Konton WHERE Benämning = ?`, n).Scan(&antal); err != nil {
+			log.Println("räknaOmSaldon:", err)
+			continue
+		}
+		if antal > 0 {
+			updateKontoSaldo(db, n, saldoKonto(db, n, ""))
+		}
+	}
+}
+
+// räknaOmAllaSaldon räknar om saldot för alla konton (knappen Räkna om saldon)
+// och returnerar ett meddelande om vilka saldon som ändrades.
+func räknaOmAllaSaldon(db *sql.DB) string {
+	res, err := db.Query(`SELECT Benämning, Saldo FROM Konton ORDER BY Benämning`)
+	if err != nil {
+		return fmt.Sprintf("Saldona räknades inte om: %v.", err)
+	}
+	type sparat struct {
+		namn  string
+		saldo decimal.Decimal
+	}
+	var konton []sparat
+	for res.Next() {
+		var namn, saldo []byte
+		if err := res.Scan(&namn, &saldo); err != nil {
+			res.Close()
+			return fmt.Sprintf("Saldona räknades inte om: %v.", err)
+		}
+		s, _ := decimal.NewFromString(SanitizeAmountb(saldo))
+		konton = append(konton, sparat{toUtf8(namn), s})
+	}
+	res.Close()
+
+	var ändrade []string
+	for _, k := range konton {
+		nytt := saldoKonto(db, k.namn, "")
+		if !nytt.Equal(k.saldo) {
+			updateKontoSaldo(db, k.namn, nytt)
+			ändrade = append(ändrade, fmt.Sprintf("%s (%s blev %s)", k.namn, Dec2Str(k.saldo), Dec2Str(nytt)))
+		}
+	}
+	if len(ändrade) == 0 {
+		return fmt.Sprintf("Saldot räknades om för %d konton. Alla saldon stämde redan.", len(konton))
+	}
+	return fmt.Sprintf("Saldot räknades om för %d konton. Ändrade saldon: %s.", len(konton), strings.Join(ändrade, ", "))
 }
 
 func hanterakonton(w http.ResponseWriter, req *http.Request) {
@@ -358,6 +419,8 @@ func hanterakonton(w http.ResponseWriter, req *http.Request) {
 		}
 	case "addform":
 		addformData(&data)
+	case "raknaom":
+		data.Message = räknaOmAllaSaldon(db)
 	case "add":
 		Benamning, StartSaldo, StartManad, err := kontoForm()
 		if err != nil {
