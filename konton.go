@@ -98,7 +98,7 @@ func printKonton(w http.ResponseWriter, db *sql.DB, data AccountListData) {
 	res.Close()
 
 	// Use template for rendering
-	tmpl, err := template.New("konton").ParseFS(htmlTemplates, "html/konton.html", "html/account_list.html")
+	tmpl, err := template.New("konton").ParseFS(htmlTemplates, "html/konton.html")
 	if err != nil {
 		log.Fatal(err)
 	}

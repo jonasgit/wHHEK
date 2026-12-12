@@ -5,7 +5,6 @@ package main
 import (
 	"bufio"
 	"database/sql"
-	_ "embed"
 	"encoding/csv"
 	"html/template"
 	"io"
@@ -463,8 +462,8 @@ func matchaUtdrag(records [][]string, dbtrans []transaction, kontonamn string, f
 	return result
 }
 
-//go:embed html/acccomp2.html
-var htmlacccomp2 string
+// avstamningTemplates innehåller mallarna för avstämningen (html/avstamning.html).
+var avstamningTemplates = template.Must(template.ParseFS(htmlTemplates, "html/avstamning.html"))
 
 type ItemData struct {
 	Data         string
@@ -627,8 +626,6 @@ func printAvstämning(w http.ResponseWriter, db *sql.DB, kontonamn string, filty
 		dbrader = append(dbrader, dbrad)
 	}
 
-	t := template.New("Acccomp2")
-	t, _ = t.Parse(htmlacccomp2)
 	data := Acccomp2Data{
 		DBName:     currentDatabase,
 		StartDate:  bankfirstdate.Format("2006-01-02"),
@@ -638,15 +635,12 @@ func printAvstämning(w http.ResponseWriter, db *sql.DB, kontonamn string, filty
 		DBHeader:   dbheader,
 		DBRader:    dbrader,
 	}
-	err = t.Execute(w, data)
+	err = avstamningTemplates.ExecuteTemplate(w, "avstamning", data)
 	if err != nil {
 		log.Println("While serving HTTP acccomp2: ", err, getCurrentFuncName())
 	}
 
 }
-
-//go:embed html/acccomp1.html
-var htmlacccomp1 string
 
 type OptionData struct {
 	Label       string
@@ -726,14 +720,12 @@ func compareaccount(w http.ResponseWriter, req *http.Request) {
 		filtyp = OptionData{Label: "lunarcsv", DisplayName: "Lunar CSV"}
 		filtyper = append(filtyper, filtyp)
 
-		t := template.New("Acccomp1")
-		t, _ = t.Parse(htmlacccomp1)
 		data := Acccomp1Data{
 			DBName: currentDatabase,
 			Konton: konton,
 			Filtyp: filtyper,
 		}
-		err = t.Execute(w, data)
+		err = avstamningTemplates.ExecuteTemplate(w, "avstamning_val", data)
 		if err != nil {
 			log.Println("While serving HTTP acccomp1: ", err, getCurrentFuncName())
 		}

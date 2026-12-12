@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	_ "embed"
 	"fmt"
 	"html/template"
 	"log"
@@ -23,8 +22,15 @@ type kategoriType struct {
 	Beloppm string
 }
 
-//go:embed html/resultat.html
-var htmlresultat string
+// resultatTemplates innehåller mallarna för resultatsidorna (html/resultat.html).
+var resultatTemplates = template.Must(template.ParseFS(htmlTemplates, "html/resultat.html"))
+
+// renderResultat kör mallen name från html/resultat.html och loggar eventuella fel.
+func renderResultat(w http.ResponseWriter, name string, data any) {
+	if err := resultatTemplates.ExecuteTemplate(w, name, data); err != nil {
+		log.Println("While serving HTTP "+name+": ", err)
+	}
+}
 
 type ResultatData struct {
 	SelectedYear  string
@@ -116,9 +122,7 @@ func hanteraYResult(w http.ResponseWriter, req *http.Request) {
 	log.Println("Func hanteraYResult sumut:", sumut.String())
 	log.Println("Func hanteraYResult sumutplats:", sumutplats.String())
 
-	tmpl1 := template.New("wHHEK Årsresultat")
-	tmpl1, _ = tmpl1.Parse(htmlresultat)
-	data := ResultatData{
+	renderResultat(w, "arsresultat", ResultatData{
 		SelectedYear:  strconv.Itoa(selectYear),
 		Inkomster:     inkomster,
 		SumIn:         Dec2Str(sumin),
@@ -127,8 +131,7 @@ func hanteraYResult(w http.ResponseWriter, req *http.Request) {
 		UtgifterPlats: utgifterplats,
 		SumUtPlats:    Dec2Str(sumutplats),
 		Years:         years,
-	}
-	_ = tmpl1.Execute(w, data)
+	})
 }
 
 func sumKatYear(kat string, selectYear int, intyp bool) decimal.Decimal {
@@ -217,7 +220,10 @@ type Y3MonthRow struct {
 	Sum       string
 }
 
+// Y3ResultData är data till mallen "yresultat". Med År visas år (10 år) i
+// stället för månader (3 år).
 type Y3ResultData struct {
+	År          bool
 	Months      []Y3MonthRow
 	ZeroLine    string
 	MonthValues []MonthValueType
@@ -558,12 +564,7 @@ func hanteraY3Result(w http.ResponseWriter, req *http.Request) {
 	log.Println("Func hanteraY3Result")
 
 	if db == nil {
-		t := template.New("NoDatabase")
-		t, _ = t.Parse(htmlnodatabase)
-		err := t.Execute(w, nil)
-		if err != nil {
-			log.Println("While serving HTTP y3result no_database: ", err)
-		}
+		renderMain(w, "no_database", nil)
 		return
 	}
 
@@ -651,12 +652,7 @@ func hanteraY3Result(w http.ResponseWriter, req *http.Request) {
 
 	zeroLine, monthValues, gridLines, axisLabels, minSaldo, maxSaldo, averageLine := y3ChartFromSums(sums, monthTimes)
 
-	t, err := template.New("y3result.html").ParseFS(htmlTemplates, "html/y3result.html")
-	if err != nil {
-		log.Println("While parsing y3result.html: ", err)
-		return
-	}
-	err = t.Execute(w, Y3ResultData{
+	renderResultat(w, "yresultat", Y3ResultData{
 		Months:      months,
 		ZeroLine:    strconv.Itoa(zeroLine),
 		MonthValues: monthValues,
@@ -667,21 +663,13 @@ func hanteraY3Result(w http.ResponseWriter, req *http.Request) {
 		ChartTitle:  "Summa per månad - 3 år",
 		AverageLine: averageLine,
 	})
-	if err != nil {
-		log.Println("While serving HTTP y3result: ", err)
-	}
 }
 
 func hanteraY10Result(w http.ResponseWriter, req *http.Request) {
 	log.Println("Func hanteraY10Result")
 
 	if db == nil {
-		t := template.New("NoDatabase")
-		t, _ = t.Parse(htmlnodatabase)
-		err := t.Execute(w, nil)
-		if err != nil {
-			log.Println("While serving HTTP y10result no_database: ", err)
-		}
+		renderMain(w, "no_database", nil)
 		return
 	}
 
@@ -766,12 +754,8 @@ func hanteraY10Result(w http.ResponseWriter, req *http.Request) {
 
 	zeroLine, monthValues, gridLines, axisLabels, minSaldo, maxSaldo, averageLine := y10ChartFromSums(sums, yearTimes)
 
-	t, err := template.New("y10result.html").ParseFS(htmlTemplates, "html/y10result.html")
-	if err != nil {
-		log.Println("While parsing y10result.html: ", err)
-		return
-	}
-	err = t.Execute(w, Y3ResultData{
+	renderResultat(w, "yresultat", Y3ResultData{
+		År:          true,
 		Months:      months,
 		ZeroLine:    strconv.Itoa(zeroLine),
 		MonthValues: monthValues,
@@ -782,7 +766,4 @@ func hanteraY10Result(w http.ResponseWriter, req *http.Request) {
 		ChartTitle:  "Summa per år - 10 år",
 		AverageLine: averageLine,
 	})
-	if err != nil {
-		log.Println("While serving HTTP y10result: ", err)
-	}
 }

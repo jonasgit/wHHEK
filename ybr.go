@@ -5,9 +5,7 @@ package main
 import (
 	"context"
 	"database/sql"
-	_ "embed"
 	"fmt"
-	"html/template"
 	"log"
 	"net/http"
 	"strconv"
@@ -23,9 +21,6 @@ type YBRkategoriType struct {
 	RegP    string
 	ProgP   string
 }
-
-//go:embed html/ybr.html
-var htmlybr string
 
 type YBRData struct {
 	CurrentYear       string
@@ -149,14 +144,11 @@ func hanteraYBR(w http.ResponseWriter, req *http.Request) {
 
 	log.Println("Func hanteraYBR year:", strconv.Itoa(selectYear))
 
-	tmpl1 := template.New("wHHEK Årsstatus")
-	tmpl1, _ = tmpl1.Parse(htmlybr)
-	data := YBRData{
+	renderResultat(w, "ybr", YBRData{
 		CurrentYear:       strconv.Itoa(selectYear),
 		CurrentDay:        strconv.Itoa(yrday),
 		CurrentDayPercent: strconv.Itoa(yrdayp),
 		Inkomster:         inkomster,
 		Utgifter:          utgifter,
-	}
-	_ = tmpl1.Execute(w, data)
+	})
 }

@@ -40,7 +40,7 @@ type BudgetData struct {
 	BudgetItems []BudgetItem
 }
 
-// BudgetEditForm holds one row for the budget edit form (template html/budget_edit_form.html).
+// BudgetEditForm holds one row for the budget edit form (template "budget_edit_form" in html/budget.html).
 // Ny är sant för en ny budgetpost (action "add") i stället för en befintlig ("update").
 type BudgetEditForm struct {
 	Ny         bool
@@ -334,12 +334,7 @@ func updateBudget(lopnr int, req *http.Request, db *sql.DB) (string, error) {
 }
 
 func renderBudgetPage(w http.ResponseWriter, page BudgetPageView) {
-	tmpl, err := template.ParseFS(htmlTemplates,
-		"html/budget_page.html",
-		"html/budget_edit_form.html",
-		"html/budget_table.html",
-		"html/budget_footer.html",
-	)
+	tmpl, err := template.ParseFS(htmlTemplates, "html/budget.html")
 	if err != nil {
 		log.Printf("budget: parse templates: %v", err)
 		http.Error(w, "Kunde inte ladda budgetsidan.", http.StatusInternalServerError)

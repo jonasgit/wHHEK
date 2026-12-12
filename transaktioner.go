@@ -5,8 +5,8 @@ package main
 import (
 	"context"
 	"database/sql"
-	_ "embed"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"slices"
@@ -85,8 +85,15 @@ order by datum,löpnr`, endDate, startDate, kontonamn, kontonamn)
 	return result
 }
 
-//go:embed html/transakt4.html
-var htmltrans4 string
+// transTemplates innehåller mallarna för transaktionssidorna (html/transaktioner.html).
+var transTemplates = template.Must(template.ParseFS(htmlTemplates, "html/transaktioner.html"))
+
+// renderTrans kör mallen name från html/transaktioner.html och loggar eventuella fel.
+func renderTrans(w io.Writer, name string, data any) {
+	if err := transTemplates.ExecuteTemplate(w, name, data); err != nil {
+		log.Println("While serving HTTP "+name+": ", err)
+	}
+}
 
 type Trans4Data struct {
 	Transaktioner []TransactionType
@@ -195,23 +202,12 @@ order by datum,löpnr
 	}
 	res.Close()
 
-	t := template.New("Transaktion4")
-	t, _ = t.Parse(htmltrans4)
-	data := Trans4Data{
-		Transaktioner: transactions,
-	}
-	err = t.Execute(w, data)
-	if err != nil {
-		log.Println("While serving HTTP trans4: ", err)
-	}
+	renderTrans(w, "trans_lista", Trans4Data{Transaktioner: transactions})
 }
 
 func isobytetodate(rawdate []byte) (time.Time, error) {
 	return time.Parse("2006-01-02", toUtf8(rawdate))
 }
-
-//go:embed html/transakt3.html
-var htmltrans3 string
 
 type Trans3Data struct {
 	DBFirstDay   string
@@ -258,12 +254,7 @@ func htransactions(w http.ResponseWriter, req *http.Request) {
 	}
 
 	if db == nil {
-		t := template.New("NoDatabase")
-		t, _ = t.Parse(htmlnodatabase)
-		err := t.Execute(w, nil)
-		if err != nil {
-			log.Println("While serving HTTP no_database: ", err)
-		}
+		renderMain(w, "no_database", nil)
 	} else if err := c.Err(); err != nil {
 		writeMessage(w, "Felaktig sökning: "+err.Error()+".")
 	} else {
@@ -294,12 +285,7 @@ func handletransactions(w http.ResponseWriter, req *http.Request) {
 	comment := c.Text("comment", "Text", maxLenText)
 
 	if db == nil {
-		t := template.New("NoDatabase")
-		t, _ = t.Parse(htmlnodatabase)
-		err := t.Execute(w, nil)
-		if err != nil {
-			log.Println("While serving HTTP no_database: ", err)
-		}
+		renderMain(w, "no_database", nil)
 	} else {
 		var date []byte // size 10
 		_ = db.QueryRow("SELECT MIN(Datum) FROM Transaktioner").Scan(&date)
@@ -317,9 +303,7 @@ func handletransactions(w http.ResponseWriter, req *http.Request) {
 		trtypes := []string{""}
 		trtypes = append(trtypes, getTypeInNames()...)
 		trtypes = append(trtypes, getTypeOutNames()...)
-		t := template.New("Transaktion3")
-		t, _ = t.Parse(htmltrans3)
-		data := Trans3Data{
+		renderTrans(w, "trans_sok", Trans3Data{
 			DBFirstDay:   kontostartdatum.Format("2006-01-02"),
 			DBLastDay:    kontoslutdatum.Format("2006-01-02"),
 			FormStartDay: startDate,
@@ -328,34 +312,16 @@ func handletransactions(w http.ResponseWriter, req *http.Request) {
 			Kontonamn:    append([]string{""}, getAccNames()...),
 			Platser:      append([]string{""}, getPlaceNames()...),
 			Vad:          trtypes,
-		}
-		err = t.Execute(w, data)
-		if err != nil {
-			log.Println("While serving HTTP trans3: ", err)
-		}
+		})
 	}
 }
-
-//go:embed html/transakt1.html
-var htmltrans1 string
 
 type Trans1Data struct {
 	DBName string
 }
 
-//go:embed html/transakt2.html
-var htmltrans2 string
-
 func transactions(w http.ResponseWriter, req *http.Request) {
-	t := template.New("Transaktion1")
-	t, _ = t.Parse(htmltrans1)
-	data := Trans1Data{
-		DBName: currentDatabase,
-	}
-	err := t.Execute(w, data)
-	if err != nil {
-		log.Println("While serving HTTP trans1: ", err)
-	}
+	renderTrans(w, "trans_huvud", Trans1Data{DBName: currentDatabase})
 
 	if !parseFormOrFail(w, req) {
 		return
@@ -378,12 +344,7 @@ func transactions(w http.ResponseWriter, req *http.Request) {
 
 	handletransactions(w, req)
 
-	t = template.New("Transaktion2")
-	t, _ = t.Parse(htmltrans2)
-	err = t.Execute(w, nil)
-	if err != nil {
-		log.Println("While serving HTTP trans2: ", err)
-	}
+	renderTrans(w, "trans_fot", nil)
 }
 
 func r_e_transaction(w http.ResponseWriter, req *http.Request) {
@@ -421,22 +382,8 @@ func raderaTransaction(w http.ResponseWriter, lopnr int, db *sql.DB) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	t := template.New("RaderaTransaction")
-	t, _ = t.Parse(htmlraderatransaction)
-	data := RaderaTransactionData{
-		Lopnr: lopnr,
-	}
-	err = t.Execute(w, data)
-	if err != nil {
-		log.Println("While serving HTTP radera_transaction: ", err)
-	}
+	renderTrans(w, "trans_raderad", RaderaTransactionData{Lopnr: lopnr})
 }
-
-//go:embed html/newtransaction1.html
-var newtrans1 string
-
-//go:embed html/newtransaction2.html
-var newtrans2 string
 
 type NewTrans1Data struct {
 	PageName string
@@ -460,28 +407,20 @@ func newtransaction(w http.ResponseWriter, req *http.Request) {
 	vadUtgift := getTypeOutNames()
 
 	// del 1
-	tmpl1 := template.New("wHHEK newtrans1")
-	tmpl1, _ = tmpl1.Parse(newtrans1)
-	data := NewTrans1Data{
-		PageName: currentDatabase,
-	}
-	_ = tmpl1.Execute(w, data)
+	renderTrans(w, "ny_huvud", NewTrans1Data{PageName: currentDatabase})
 
 	// del 2
 	currentTime := time.Now()
 	currDate := currentTime.Format("2006-01-02")
 
-	tmpl2 := template.New("wHHEK newtrans2")
-	tmpl2, _ = tmpl2.Parse(newtrans2)
-	data2 := NewTrans2Data{
+	renderTrans(w, "ny_formular", NewTrans2Data{
 		Kontonamn:  kontonamn,
 		Platser:    platser,
 		Personer:   personer,
 		VadInkomst: vadInkomst,
 		VadUtgift:  vadUtgift,
 		Today:      currDate,
-	}
-	_ = tmpl2.Execute(w, data2)
+	})
 }
 
 // sqlExecer uppfylls av både *sql.DB och *sql.Tx.
@@ -641,117 +580,37 @@ func addtransaction(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	if transtyp == "Inköp" {
-		//log.Println("Val: ", fromacc)
-		//log.Println("Val: ", place)
-		//log.Println("Val: ", what)
-
+	switch transtyp {
+	case "Inköp":
 		addTransaktionInköp(db, fromacc, place, date, what, who, amount, text, false)
-
-		t := template.New("AddTransInkop")
-		t, _ = t.Parse(htmladdtransinkop)
-		data := AddTransInkopData{
-			FromAcc: fromacc,
-			Place:   place,
-			Typ:     transtyp,
-			Vad:     what,
-			Datum:   date,
-			Vem:     who,
-			Belopp:  Dec2Str(amount),
-			Text:    text,
-		}
-		err := t.Execute(w, data)
-		if err != nil {
-			log.Println("While serving HTTP addtrans_inkop: ", err)
-		}
-	}
-	if transtyp == "Insättning" {
-		//log.Println("Val: ", toacc)
-		//log.Println("Val: ", what)
-
+	case "Insättning":
 		addTransaktionInsättning(db, toacc, date, what, who, amount, text)
-
-		t := template.New("AddTransInsattning")
-		t, _ = t.Parse(htmladdtransinsattning)
-		data := AddTransInsattningData{
-			ToAcc:  toacc,
-			Typ:    transtyp,
-			Vad:    what,
-			Datum:  date,
-			Vem:    who,
-			Belopp: Dec2Str(amount),
-			Text:   text,
-		}
-		err := t.Execute(w, data)
-		if err != nil {
-			log.Println("While serving HTTP addtrans_insattning: ", err)
-		}
-	}
-	if transtyp == "Uttag" {
-
+	case "Uttag":
 		addTransaktionUttag(db, fromacc, date, who, amount, text)
-
-		t := template.New("AddTransUttag")
-		t, _ = t.Parse(htmladdtransuttag)
-		data := AddTransUttagData{
-			FromAcc: fromacc,
-			Typ:     transtyp,
-			Datum:   date,
-			Vem:     who,
-			Belopp:  Dec2Str(amount),
-			Text:    text,
-		}
-		err := t.Execute(w, data)
-		if err != nil {
-			log.Println("While serving HTTP addtrans_uttag: ", err)
-		}
-	}
-	if transtyp == "Överföring" {
-		//log.Println("Val: ", fromacc, getCurrentFuncName())
-		//log.Println("Val: ", toacc)
-
+	case "Överföring":
 		addTransaktionÖverföring(db, fromacc, toacc, date, who, amount, text)
-
-		t := template.New("AddTransOverforing")
-		t, _ = t.Parse(htmladdtransoverforing)
-		data := AddTransOverforingData{
-			FromAcc: fromacc,
-			ToAcc:   toacc,
-			Typ:     transtyp,
-			Datum:   date,
-			Vem:     who,
-			Belopp:  Dec2Str(amount),
-			Text:    text,
-		}
-		err := t.Execute(w, data)
-		if err != nil {
-			log.Println("While serving HTTP addtrans_overforing: ", err)
-		}
 	}
+	renderTrans(w, "trans_registrerad", AddTransData{
+		FromAcc: fromacc,
+		ToAcc:   toacc,
+		Place:   place,
+		Typ:     transtyp,
+		Vad:     what,
+		Datum:   date,
+		Vem:     who,
+		Belopp:  Dec2Str(amount),
+		Text:    text,
+	})
 	//log.Println("addtransaction: end")
 }
 
-//go:embed html/transakt5.html
-var htmltrans5 string
-
-//go:embed html/transakt5ink.html
-var htmltrans5ink string
-
-//go:embed html/transakt5ins.html
-var htmltrans5ins string
-
-//go:embed html/transakt5ovf.html
-var htmltrans5ovf string
-
-//go:embed html/transakt5ut.html
-var htmltrans5ut string
-
+// Trans5Data är data till mallen "trans_redigera".
 type Trans5Data struct {
+	Sort      string // inköp, insättning, uttag, överföring eller tom för okänd typ
 	Kontonamn []string
 	Platser   []string
 	Personer  []string
-	Vadin     []string
-	Vadut     []string
+	VadLista  []string // Vad för inköp eller insättning
 	FromAcc   string
 	Dest      string
 	Typ       string
@@ -787,29 +646,24 @@ func editformTransaction(w http.ResponseWriter, lopnr int, db *sql.DB) {
 		log.Fatal(err)
 	}
 
-	t := template.New("Transaktion5")
+	var sort string
+	var vadLista []string
 	switch toUtf8(tType) {
-	case "Fast Inkomst":
-		fallthrough
-	case "Insättning":
-		t, _ = t.Parse(htmltrans5ins)
-	case "Fast Utgift":
-		fallthrough
-	case "Inköp":
-		t, _ = t.Parse(htmltrans5ink)
+	case "Fast Inkomst", "Insättning":
+		sort, vadLista = "insättning", getTypeInNames()
+	case "Fast Utgift", "Inköp":
+		sort, vadLista = "inköp", getTypeOutNames()
 	case "Uttag":
-		t, _ = t.Parse(htmltrans5ut)
+		sort = "uttag"
 	case "Överföring":
-		t, _ = t.Parse(htmltrans5ovf)
-	default:
-		t, _ = t.Parse(htmltrans5)
+		sort = "överföring"
 	}
-	data := Trans5Data{
+	renderTrans(w, "trans_redigera", Trans5Data{
+		Sort:      sort,
 		Kontonamn: getAccNames(),
 		Personer:  getPersonNames(),
 		Platser:   getPlaceNames(),
-		Vadin:     getTypeInNames(),
-		Vadut:     getTypeOutNames(),
+		VadLista:  vadLista,
 		FromAcc:   toUtf8(fromAcc),
 		Dest:      toUtf8(toAcc),
 		Typ:       toUtf8(tType),
@@ -820,72 +674,20 @@ func editformTransaction(w http.ResponseWriter, lopnr int, db *sql.DB) {
 		Fixed:     strconv.FormatBool(fixed),
 		Text:      toUtf8(comment),
 		Löpnr:     strconv.Itoa(lopnr),
-	}
-	err = t.Execute(w, data)
-	if err != nil {
-		log.Println("While serving HTTP trans5: ", err)
-	}
+	})
 }
-
-//go:embed html/transakt6.html
-var htmltrans6 string
-
-//go:embed html/addtrans_inkop.html
-var htmladdtransinkop string
-
-//go:embed html/addtrans_insattning.html
-var htmladdtransinsattning string
-
-//go:embed html/addtrans_uttag.html
-var htmladdtransuttag string
-
-//go:embed html/addtrans_overforing.html
-var htmladdtransoverforing string
-
-//go:embed html/radera_transaction.html
-var htmlraderatransaction string
-
-//go:embed html/no_database.html
-var htmlnodatabase string
 
 type Trans6Data struct {
 	Lopnr int
 }
 
-type AddTransInkopData struct {
+// AddTransData är data till mallen "trans_registrerad".
+type AddTransData struct {
 	FromAcc string
+	ToAcc   string
 	Place   string
 	Typ     string
 	Vad     string
-	Datum   string
-	Vem     string
-	Belopp  string
-	Text    string
-}
-
-type AddTransInsattningData struct {
-	ToAcc  string
-	Typ    string
-	Vad    string
-	Datum  string
-	Vem    string
-	Belopp string
-	Text   string
-}
-
-type AddTransUttagData struct {
-	FromAcc string
-	Typ     string
-	Datum   string
-	Vem     string
-	Belopp  string
-	Text    string
-}
-
-type AddTransOverforingData struct {
-	FromAcc string
-	ToAcc   string
-	Typ     string
 	Datum   string
 	Vem     string
 	Belopp  string
@@ -918,15 +720,7 @@ func updateTransactionHTML(w http.ResponseWriter, lopnr int, req *http.Request, 
 
 	_ = updateTransactionSQL(lopnr, db, fromAcc, toAcc, tType, date, what, who, amount, fixed, comment)
 
-	t := template.New("Transaktion6")
-	t, _ = t.Parse(htmltrans6)
-	data := Trans6Data{
-		Lopnr: lopnr,
-	}
-	err := t.Execute(w, data)
-	if err != nil {
-		log.Println("While serving HTTP trans6: ", err)
-	}
+	renderTrans(w, "trans_uppdaterad", Trans6Data{Lopnr: lopnr})
 }
 
 func updateTransactionSQL(lopnr int, db *sql.DB, fromAcc string, toAcc string, tType string, date string, what string, who string, amount string, fixed bool, comment string) error {

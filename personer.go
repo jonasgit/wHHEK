@@ -28,7 +28,7 @@ type PageData struct {
 
 // personerTemplates innehåller alla mallar för personsidan.
 var personerTemplates = template.Must(template.ParseFS(htmlTemplates,
-	"html/personer.html", "html/person_list.html", "html/personer_footer.html"))
+	"html/personer.html"))
 
 // renderPersoner skriver ut mallen name från personerTemplates.
 func renderPersoner(w http.ResponseWriter, name string, data any) {

@@ -1,0 +1,411 @@
+<!-- -*- coding: utf-8 -*- -->
+{{/* Sidorna för transaktioner: /transactions och /newtrans. */}}
+
+{{/* Sidhuvud för /transactions (Trans1Data). */}}
+{{define "trans_huvud"}}
+<html>
+  <head>
+    <style>
+      table,th,td { border: 1px solid black }
+    </style>
+    <!-- Load htmx -->
+    <script src="/htmx.js"></script>
+  </head>
+  <body>
+    <h1>{{.DBName}}</h1>
+    <div id="edit_trans-div"></div>
+    <div id="newtrans-div"></div>
+{{end}}
+
+{{define "trans_fot"}}
+<a href="summary">Översikt</a>
+</body>
+</html>
+{{end}}
+
+{{/* Sökformuläret (Trans3Data). */}}
+{{define "trans_sok"}}
+Databasens första transaktion {{.DBFirstDay}}<br>
+Databasens sista transaktion {{.DBLastDay}}<p>
+
+  <form hx-post="/htransactions" hx-target="#newtrans-div" hx-swap="innerHTML">
+    <label for="fromacc">Från konto:</label>
+    <select name="fromacc" id="fromacc">
+      {{range .Kontonamn}}
+      <option value="{{.}}">{{.}}</option>
+      {{end}}
+      autofocus
+    </select>
+
+    <input type="checkbox" id="kontoeller" name="kontoeller" value="Eller">
+    <label for="kontoeller">Eller</label>
+    
+    <label for="toacc">Till konto:</label>
+    <select name="toacc" id="toacc">
+      {{range .Kontonamn}}
+      <option value="{{.}}">{{.}}</option>
+      {{end}}
+    </select>
+    <label for="place">Till plats:</label>
+    <select name="place" id="place">
+      {{range .Platser}}
+      <option value="{{.}}">{{.}}</option>
+      {{end}}
+    </select>
+    <label for="vad">Vad:</label>
+    <select name="vad" id="vad">
+      {{range .Vad}}
+      <option value="{{.}}">{{.}}</option>
+      {{end}}
+    </select>
+
+    <label for="minamount">Min Belopp:</label>
+    <input type="text" id="minamount" name="minamount" pattern="[0-9]+([,\.][0-9]+)?">
+    <label for="maxamount">Max Belopp:</label>
+    <input type="text" id="maxamount" name="maxamount" pattern="[0-9]+([,\.][0-9]+)?">
+
+    <label for="startdate">Startdatum:</label>
+    <input type="date" id="startdate" name="startdate" value="{{.FormStartDay}}" title="Inklusive">
+    <label for="enddate">Slutdatum:</label>
+    <input type="date" id="enddate" name="enddate" value="{{.FormLastDay}}" title="Exclusive">
+    <label for="comment">Kommentar:</label>
+    <input id="comment" name="comment" value="{{.FormComment}}" placeholder="wildcards %_" title="Söktext
+% är noll, ett eller många tecken.
+_ är ett tecken.
+Tomt fält betyder inget filtreras.">
+
+    <input type="submit" value="Visa">
+  </form>
+{{end}}
+
+{{/* Transaktionerna som hittades (Trans4Data). */}}
+{{define "trans_lista"}}
+<table style="width:100%%">
+  <tr>
+    <th>Löpnr</th>
+    <th>Frånkonto</th>
+    <th>Tillkonto/Plats</th>
+    <th>Typ</th>
+    <th>Vad</th>
+    <th>Datum</th>
+    <th>Vem</th>
+    <th>Belopp</th>
+    <th>Text</th>
+    <th>Fast överföring</th>
+    <th>Redigera</th>
+    <th>Radera</th>
+  </tr>
+  
+  {{range .Transaktioner}}
+  <tr>
+    <td>{{.Löpnr}}</td>
+    <td>{{.AccName}}</td>
+    <td>{{.Dest}}</td>
+    <td>{{.Typ}}</td>
+    <td>{{.Vad}}</td>
+    <td>{{.Datum}}</td>
+    <td>{{.Vem}}</td>
+    <td align="right"><nobr>{{.Belopp}}</nobr></td>
+    <td>{{.Text}}</td>
+    <td>{{.Fixed}}</td>
+    <td>
+      <form hx-post="/r/e/transaction" hx-target="#edit_trans-div" hx-swap="innerHTML">
+	<input type="hidden" id="lopnr" name="lopnr" value="{{.Löpnr}}">
+	<input type="hidden" id="action" name="action" value="editform">
+	<input type="submit" value="Redigera">
+      </form>
+    </td>
+    <td>
+      <form method="POST" action="/transactions">
+	<input type="hidden" id="lopnr" name="lopnr" value="{{.Löpnr}}">
+	<input type="hidden" id="action" name="action" value="radera">
+	<input type="checkbox" id="OK" name="OK" required>
+	<label for="OK">OK</label>
+	<input type="submit" value="Radera">
+      </form>
+    </td>
+  </tr>
+  {{end}}
+</table>
+{{end}}
+
+{{/* Redigera en transaktion (Trans5Data). .Sort är inköp, insättning, uttag
+     eller överföring; tom för en transaktion av okänd typ. */}}
+{{define "trans_redigera"}}{{if not .Sort}}
+Redigera transaktion av okänd typ<br>
+<form method="POST" action="/transactions">
+  <label for="fromAcc">Från konto:</label>
+  <input type="text" id="fromAcc" name="fromAcc" value="{{.FromAcc}}" >
+  <label for="toAcc">Till konto/Plats:</label>
+  <input type="text" id="toAcc" name="toAcc" value="{{.Dest}}" >
+  <label for="tType">Typ:</label>
+  <input type="text" id="tType" name="tType" value="{{.Typ}}" >
+  <label for="date">Datum:</label>
+  <input type="text" id="date" name="date" value="{{.Datum}}" >
+  <label for="what">Vad:</label>
+  <input type="text" id="what" name="what" value="{{.Vad}}" >
+  <label for="who">Vem:</label>
+  <input type="text" id="who" name="who" value="{{.Vem}}" >
+{{else}}
+Redigera transaktion, {{.Sort}}<br>
+<form hx-post="/r/e/transaction" hx-target="#edit_trans-div" hx-swap="innerHTML">
+  {{if eq .Sort "insättning"}}
+  <input type="hidden" id="fromAcc" name="fromAcc" value="{{.FromAcc}}">
+  {{else}}
+  <label for="fromAcc">Från konto:</label>
+  <select name="fromAcc" id="fromAcc">
+    {{range .Kontonamn}}
+    <option {{ if eq . $.FromAcc }}selected{{ end }} value="{{.}}">{{.}}</option>
+    {{end}}
+    autofocus
+  </select>
+  {{end}}
+  {{if eq .Sort "inköp"}}
+  <label for="toAcc">Till plats:</label>
+  <select name="toAcc" id="toAcc">
+    {{range .Platser}}
+    <option {{ if eq . $.Dest }}selected{{ end }} value="{{.}}">{{.}}</option>
+    {{end}}
+  </select>
+  {{else if eq .Sort "uttag"}}
+  <input type="hidden" id="toAcc" name="toAcc" value="{{.Dest}}">
+  {{else}}
+  <label for="toAcc">Till konto:</label>
+  <select name="toAcc" id="toAcc">
+    {{range .Kontonamn}}
+    <option {{ if eq . $.Dest }}selected{{ end }} value="{{.}}">{{.}}</option>
+    {{end}}
+  </select>
+  {{end}}
+  <input type="hidden" id="tType" name="tType" value="{{.Typ}}">
+  <label for="date">Datum:</label>
+  <input type="date" id="date" name="date" value="{{.Datum}}" title="Datum">
+  {{if eq .Sort "inköp" "insättning"}}
+  <label for="what">Vad:</label>
+  <select name="what" id="what">
+    {{range .VadLista}}
+    <option {{ if eq . $.Vad }}selected{{ end }} value="{{.}}">{{.}}</option>
+    {{end}}
+  </select>
+  {{else}}
+  <input type="hidden" id="what" name="what" value="{{.Vad}}">
+  {{end}}
+  <label for="who">Vem:</label>
+  <select name="who" id="who">
+    {{range .Personer}}
+    <option {{ if eq . $.Vem }}selected{{ end }} value="{{.}}">{{.}}</option>
+    {{end}}
+  </select>
+{{end}}
+  <label for="amount">Summa:</label>
+  <input type="text" id="amount" name="amount" value="{{.Belopp}}" >
+  <label for="fixed">Fast transaktion:</label>
+  <input type="text" id="fixed" name="fixed" value="{{.Fixed}}" >
+  <label for="comment">Text:</label>
+  <input type="text" id="comment" name="comment" value="{{.Text}}" >
+  <input type="hidden" id="lopnr" name="lopnr" value="{{.Löpnr}}">
+  <input type="hidden" id="action" name="action" value="update">
+  <input type="submit" value="Uppdatera">
+</form>
+<p>
+{{end}}
+
+{{define "trans_uppdaterad"}}
+Transaktion {{.Lopnr}} uppdaterad.<br>Tryck visa nedan för att uppdatera listan.
+<p>
+{{end}}
+
+{{define "trans_raderad"}}
+Transaktion med löpnr {{.Lopnr}} raderad.<br>
+{{end}}
+
+{{/* Kvitto på en ny transaktion (AddTransData). .Typ är Inköp, Insättning,
+     Uttag eller Överföring. */}}
+{{define "trans_registrerad"}}{{$vad := eq .Typ "Inköp" "Insättning"}}
+Registrerar {{.Typ}}...<br>
+<table style="width:100%%">
+  <tr>
+    <th>{{if eq .Typ "Insättning"}}Konto{{else}}Frånkonto{{end}}</th>
+    {{if eq .Typ "Inköp"}}<th>Plats</th>{{end}}
+    {{if eq .Typ "Överföring"}}<th>Tillkonto</th>{{end}}
+    <th>Typ</th>
+    {{if $vad}}<th>Vad</th>{{end}}
+    <th>Datum</th>
+    <th>Vem</th>
+    <th>Belopp</th>
+    <th>Text</th>
+  </tr>
+  <tr>
+    <td>{{if eq .Typ "Insättning"}}{{.ToAcc}}{{else}}{{.FromAcc}}{{end}}</td>
+    {{if eq .Typ "Inköp"}}<td>{{.Place}}</td>{{end}}
+    {{if eq .Typ "Överföring"}}<td>{{.ToAcc}}</td>{{end}}
+    <td>{{.Typ}}</td>
+    {{if $vad}}<td>{{.Vad}}</td>{{end}}
+    <td>{{.Datum}}</td>
+    <td>{{.Vem}}</td>
+    <td>{{.Belopp}}</td>
+    <td>{{.Text}}</td>
+  </tr>
+</table>
+{{end}}
+
+{{/* Sidan för nya transaktioner (/newtrans). */}}
+{{define "ny_huvud"}}
+<html lang="sv">
+<head>
+  <style>
+    table, th, td {
+      border: 1px solid black
+    }
+  </style>
+  <title>Ny transaktion</title>
+  <!-- Load htmx -->
+  <script src="/htmx.js"></script>
+</head>
+
+<body>
+<h1>{{ .PageName }}</h1>
+<div id="newtrans-div"></div>
+{{end}}
+
+{{define "ny_formular"}}
+<!--	Inköp -->
+<h3>Inköp</h3>
+<form hx-post="/hnewtrans" hx-target="#newtrans-div" hx-swap="beforeend">
+  <input type="hidden" id="transtyp" name="transtyp" value="Inköp">
+  <label for="fromacc">Från:</label>
+  <select name="fromacc" id="fromacc">
+    {{range .Kontonamn}}
+    <option value="{{.}}">{{.}}</option>
+    {{end}}
+    autofocus
+  </select>
+  <label for="place">Plats:</label>
+  <select name="place" id="place">
+    {{range .Platser}}
+    <option value="{{.}}">{{.}}</option>
+    {{end}}
+    
+  </select>
+  <label for="date">Datum:</label>
+  <input type="date" id="date" name="date" value="{{.Today}}">
+  <label for="what">Vad:</label>
+  <select name="what" id="what">
+    {{range .VadUtgift}}
+    <option value="{{.}}">{{.}}</option>
+    {{end}}
+    
+  </select>
+  <label for="who">Vem:</label>
+  <select name="who" id="who">
+    {{range .Personer}}
+    <option value="{{.}}">{{.}}</option>
+    {{end}}
+    
+  </select>
+  <label for="amount">Belopp:</label>
+  <input type="text" id="amount" name="amount" pattern="[0-9]+([,\.][0-9]+)?">
+  <label for="text">Text:</label>
+  <input type="text" id="text" name="text" maxlength="60">
+  <input type="submit" value="Submit">
+</form>
+
+<!--	Insättning  -->
+<h3>Insättning</h3>
+<form hx-post="/hnewtrans" hx-target="#newtrans-div" hx-swap="beforeend">
+  <input type="hidden" id="transtyp" name="transtyp" value="Insättning">
+  <label for="toacc">Till:</label>
+  <select name="toacc" id="fromacc">
+    {{range .Kontonamn}}
+    <option value="{{.}}">{{.}}</option>
+    {{end}}
+    
+  </select>
+  <label for="date">Datum:</label>
+  <input type="date" id="date" name="date" value="{{.Today}}">
+  <label for="what">Vad:</label>
+  <select name="what" id="what">
+    {{range .VadInkomst}}
+    <option value="{{.}}">{{.}}</option>
+    {{end}}
+    
+  </select>
+  <label for="who">Vem:</label>
+  <select name="who" id="who">
+    {{range .Personer}}
+    <option value="{{.}}">{{.}}</option>
+    {{end}}
+    
+  </select>
+  <label for="amount">Belopp:</label>
+  <input type="text" id="amount" name="amount" pattern="[0-9]+([,\.][0-9]+)?">
+  <label for="text">Text:</label>
+  <input type="text" id="text" name="text" maxlength="60">
+  <input type="submit" value="Submit">
+</form>
+
+<!--	Uttag  -->
+<h3>Uttag</h3>
+<form hx-post="/hnewtrans" hx-target="#newtrans-div" hx-swap="beforeend">
+  <input type="hidden" id="transtyp" name="transtyp" value="Uttag">
+  <label for="fromacc">Från:</label>
+  <select name="fromacc" id="fromacc">
+    {{range .Kontonamn}}
+    <option value="{{.}}">{{.}}</option>
+    {{end}}
+    
+  </select>
+  <label for="date">Datum:</label>
+  <input type="date" id="date" name="date" value="{{.Today}}">
+  <label for="who">Vem:</label>
+  <select name="who" id="who">
+    {{range .Personer}}
+    <option value="{{.}}">{{.}}</option>
+    {{end}}
+    
+  </select>
+  <label for="amount">Belopp:</label>
+  <input type="text" id="amount" name="amount" pattern="[0-9]+([,\.][0-9]+)?">
+  <label for="text">Text:</label>
+  <input type="text" id="text" name="text" maxlength="60">
+  <input type="submit" value="Submit">
+</form>
+
+<!--	Överföring  -->
+<h3>Överföring</h3>
+<form hx-post="/hnewtrans" hx-target="#newtrans-div" hx-swap="beforeend">
+  <input type="hidden" id="transtyp" name="transtyp" value="Överföring">
+  <label for="fromacc">Från:</label>
+  <select name="fromacc" id="fromacc">
+    {{range .Kontonamn}}
+    <option value="{{.}}">{{.}}</option>
+    {{end}}
+    
+  </select>
+  <label for="toacc">Till:</label>
+  <select name="toacc" id="toacc">
+    {{range .Kontonamn}}
+    <option value="{{.}}">{{.}}</option>
+    {{end}}
+    
+  </select>
+  <label for="date">Datum:</label>
+  <input type="date" id="date" name="date" value="{{.Today}}">
+  <label for="who">Vem:</label>
+  <select name="who" id="who">
+    {{range .Personer}}
+    <option value="{{.}}">{{.}}</option>
+    {{end}}
+    
+  </select>
+  <label for="amount">Belopp:</label>
+  <input type="text" id="amount" name="amount" pattern="[0-9]+([,\.][0-9]+)?">
+  <label for="text">Text:</label>
+  <input type="text" id="text" name="text" maxlength="60">
+  <input type="submit" value="Submit">
+</form>
+
+<a href="summary">Översikt</a>
+</body>
+</html>
+{{end}}

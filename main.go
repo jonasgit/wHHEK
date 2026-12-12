@@ -234,8 +234,6 @@ func root(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	tmpl, _ := template.New("root.html").ParseFS(htmlTemplates, "html/root.html")
-
 	files, err := os.ReadDir(".")
 	if err != nil {
 		log.Fatal(err)
@@ -260,7 +258,7 @@ func root(w http.ResponseWriter, req *http.Request) {
 		AntalFiler: antal,
 		Filnamn:    filer[:],
 	}
-	_ = tmpl.Execute(w, data)
+	renderMain(w, "root", data)
 }
 
 //go:embed htmx.min.js
@@ -1271,29 +1269,17 @@ func getTypeOutNames() []string {
 func help1(w http.ResponseWriter, req *http.Request) {
 	log.Println("Func help1")
 
-	t, _ := template.New("help1.html").ParseFS(htmlTemplates, "html/help1.html")
-	err := t.Execute(w, t)
-	if err != nil {
-		return
-	}
+	renderMain(w, "help1", nil)
 }
 
 func faq1(w http.ResponseWriter, req *http.Request) {
 	log.Println("Func faq1")
 
-	t, _ := template.New("faq1.html").ParseFS(htmlTemplates, "html/faq1.html")
-	err := t.Execute(w, t)
-	if err != nil {
-		return
-	}
+	renderMain(w, "faq1", nil)
 }
 
 func comps(w http.ResponseWriter, req *http.Request) {
 	log.Println("Func comps")
 
-	t, _ := template.New("components.html").ParseFS(htmlTemplates, "html/components.html")
-	err := t.Execute(w, t)
-	if err != nil {
-		return
-	}
+	renderMain(w, "components", nil)
 }

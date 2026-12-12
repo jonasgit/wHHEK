@@ -3,18 +3,28 @@
 package main
 
 import (
-	_ "embed"
 	"html/template"
+	"log"
 	"net/http"
 )
 
-//go:embed html/setpassord.html
-var sethtmlpass string
+// passordTemplates innehåller mallarna för lösenordshanteringen (html/passord.html).
+var passordTemplates = template.Must(template.ParseFS(htmlTemplates, "html/passord.html"))
 
-type SetPwdData struct {
-	IsPwdexists bool
-	IsPwddiff   bool
-	IsPwdok     bool
+func renderPassord(w http.ResponseWriter, name string, data any) {
+	if err := passordTemplates.ExecuteTemplate(w, name, data); err != nil {
+		log.Println("While serving HTTP "+name+": ", err)
+	}
+}
+
+// PwdData är data till mallen "passord_svar". Finns, Fel och Olika är fel i den
+// ordningen; OK visar Klart.
+type PwdData struct {
+	Finns bool // det finns redan ett lösenord (sätt)
+	Fel   bool // angett lösenord stämmer inte (byt, ta bort)
+	Olika bool // de nya lösenorden är olika inskrivna
+	OK    bool
+	Klart string
 }
 
 func setPasswd(w http.ResponseWriter, pwd2 string, pwd3 string) {
@@ -28,23 +38,7 @@ func setPasswd(w http.ResponseWriter, pwd2 string, pwd3 string) {
 		_ = setdbpw(db, pwd2)
 	}
 
-	t := template.New("Lösenordshantering")
-	t, _ = t.Parse(sethtmlpass)
-	data := SetPwdData{
-		IsPwdexists: pwdexists,
-		IsPwddiff:   pwddiff,
-		IsPwdok:     pwdok,
-	}
-	_ = t.Execute(w, data)
-}
-
-//go:embed html/chpass.html
-var htmlchpass string
-
-type ChPwdData struct {
-	IsPwdMiss bool
-	IsPwddiff bool
-	IsPwdok   bool
+	renderPassord(w, "passord_svar", PwdData{Finns: pwdexists, Olika: pwddiff, OK: pwdok, Klart: "Lösenord satt."})
 }
 
 func changePasswd(w http.ResponseWriter, pwd1 string, pwd2 string, pwd3 string) {
@@ -58,22 +52,7 @@ func changePasswd(w http.ResponseWriter, pwd1 string, pwd2 string, pwd3 string) 
 		_ = setdbpw(db, pwd2)
 	}
 
-	t := template.New("Lösenordshantering")
-	t, _ = t.Parse(htmlchpass)
-	data := ChPwdData{
-		IsPwdMiss: pwdmiss,
-		IsPwddiff: pwddiff,
-		IsPwdok:   pwdok,
-	}
-	_ = t.Execute(w, data)
-}
-
-//go:embed html/delpass.html
-var htmldelpass string
-
-type DelPwdData struct {
-	IsPwdMiss bool
-	IsPwdok   bool
+	renderPassord(w, "passord_svar", PwdData{Fel: pwdmiss, Olika: pwddiff, OK: pwdok, Klart: "Lösenord bytt."})
 }
 
 func delPasswd(w http.ResponseWriter, pwd1 string) {
@@ -86,17 +65,8 @@ func delPasswd(w http.ResponseWriter, pwd1 string) {
 		_ = setdbpw(db, " ")
 	}
 
-	t := template.New("Lösenordshantering")
-	t, _ = t.Parse(htmldelpass)
-	data := DelPwdData{
-		IsPwdMiss: pwdmiss,
-		IsPwdok:   pwdok,
-	}
-	_ = t.Execute(w, data)
+	renderPassord(w, "passord_svar", PwdData{Fel: pwdmiss, OK: pwdok, Klart: "Lösenord borttaget."})
 }
-
-//go:embed html/passord.html
-var htmlpass string
 
 func passwordmgmt(w http.ResponseWriter, req *http.Request) {
 	//log.Println("passwordmgmt")
@@ -141,8 +111,6 @@ func passwordmgmt(w http.ResponseWriter, req *http.Request) {
 	case "delete":
 		delPasswd(w, pwd1)
 	default:
-		t := template.New("Lösenordshantering")
-		t, _ = t.Parse(htmlpass)
-		_ = t.Execute(w, t)
+		renderPassord(w, "passord", nil)
 	}
 }

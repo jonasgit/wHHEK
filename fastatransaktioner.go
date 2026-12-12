@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	_ "embed"
 	"fmt"
 	"html/template"
 	"io"
@@ -281,11 +280,8 @@ func (t transType) EditURL() string {
 	}
 }
 
-//go:embed html/fasta.html
-var htmlfasta string
-
-// fastaTmpl är alla mallar för sidorna med fasta transaktioner.
-var fastaTmpl = template.Must(template.New("fasta").Parse(htmlfasta))
+// fastaTmpl är alla mallar för sidorna med fasta transaktioner (html/fasta.html).
+var fastaTmpl = template.Must(template.ParseFS(htmlTemplates, "html/fasta.html"))
 
 func visaFasta(w io.Writer, namn string, data any) {
 	if err := fastaTmpl.ExecuteTemplate(w, namn, data); err != nil {
