@@ -444,7 +444,7 @@ func antalBudgetposter(db *sql.DB) int {
 		`SELECT COUNT(*) FROM Budget`).Scan(&antal)
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	return antal
@@ -458,7 +458,7 @@ func getAllBudgetposter(db *sql.DB) [][2]string {
 	res, err := db.Query("SELECT Typ,Inkomst FROM Budget ORDER BY Inkomst ASC, Typ ASC")
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var Typ []byte     // size 40
@@ -519,7 +519,7 @@ func getKatYearSum(db *sql.DB, kategori string) decimal.Decimal {
 		`SELECT Jan,Feb,Mar,Apr,Maj,Jun,Jul,Aug,Sep,Okt,Nov,Dec FROM Budget WHERE (Typ=?)`, kategori).Scan(&Jan, &Feb, &Mar, &Apr, &Maj, &Jun, &Jul, &Aug, &Sep, &Okt, &Nov, &Dec)
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	ret = addDecStr(ret, toUtf8(Jan))

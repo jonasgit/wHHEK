@@ -17,7 +17,7 @@ func editfastutgHTML(w http.ResponseWriter, req *http.Request) {
 
 func skapaFastUtgift(db *sql.DB, vad string, konto string, vem string, plats string, summa decimal.Decimal, datum string, hurofta string) error {
 	if db == nil {
-		log.Fatal("skapaFastUtgift anropad med db=nil")
+		log.Panic("skapaFastUtgift anropad med db=nil")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -26,7 +26,7 @@ func skapaFastUtgift(db *sql.DB, vad string, konto string, vem string, plats str
 		`INSERT INTO Överföringar (FrånKonto,TillKonto,Belopp,Datum,HurOfta, Vad, Vem, Kontrollnr, TillDatum, Rakning) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, konto, plats, summa, datum, hurofta, vad, vem, nästaKontrollnr(db), "---", "N")
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	return err

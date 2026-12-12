@@ -87,7 +87,7 @@ func main() {
 	browser.OpenURL("http://localhost:8090/")
 	srv := &http.Server{
 		Addr:           "127.0.0.1:8090",
-		Handler:        nil,
+		Handler:        recoverPanics(http.DefaultServeMux),
 		ReadTimeout:    10 * time.Second,
 		WriteTimeout:   10 * time.Second,
 		MaxHeaderBytes: 1 << 20,

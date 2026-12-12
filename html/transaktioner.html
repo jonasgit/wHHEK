@@ -80,7 +80,7 @@ Tomt fält betyder inget filtreras.">
 
 {{/* Transaktionerna som hittades (Trans4Data). */}}
 {{define "trans_lista"}}
-<table style="width:100%%">
+<table style="width:100%">
   <tr>
     <th>Löpnr</th>
     <th>Frånkonto</th>
@@ -119,8 +119,8 @@ Tomt fält betyder inget filtreras.">
       <form method="POST" action="/transactions">
 	<input type="hidden" id="lopnr" name="lopnr" value="{{.Löpnr}}">
 	<input type="hidden" id="action" name="action" value="radera">
-	<input type="checkbox" id="OK" name="OK" required>
-	<label for="OK">OK</label>
+	<input type="checkbox" id="OK{{.Löpnr}}" name="OK" required>
+	<label for="OK{{.Löpnr}}">OK</label>
 	<input type="submit" value="Radera">
       </form>
     </td>
@@ -223,7 +223,7 @@ Transaktion med löpnr {{.Lopnr}} raderad.<br>
      Uttag eller Överföring. */}}
 {{define "trans_registrerad"}}{{$vad := eq .Typ "Inköp" "Insättning"}}
 Registrerar {{.Typ}}...<br>
-<table style="width:100%%">
+<table style="width:100%">
   <tr>
     <th>{{if eq .Typ "Insättning"}}Konto{{else}}Frånkonto{{end}}</th>
     {{if eq .Typ "Inköp"}}<th>Plats</th>{{end}}

@@ -165,6 +165,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -198,6 +199,23 @@ func renderMain(w http.ResponseWriter, name string, data any) {
 	if err := mainTemplates.ExecuteTemplate(w, name, data); err != nil {
 		log.Println("While serving HTTP "+name+": ", err)
 	}
+}
+
+// recoverPanics fångar en panic i en handler (t.ex. ett databasfel) så att
+// programmet fortsätter: felet loggas och visas i svaret i stället.
+func recoverPanics(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		defer func() {
+			if r := recover(); r != nil {
+				if r == http.ErrAbortHandler {
+					panic(r)
+				}
+				log.Printf("panic i %s %s: %v\n%s", req.Method, req.URL.Path, r, debug.Stack())
+				writeMessage(w, fmt.Sprint("Ett fel inträffade: ", r))
+			}
+		}()
+		next.ServeHTTP(w, req)
+	})
 }
 
 // MessageData används av mallen "message".
@@ -236,7 +254,7 @@ func root(w http.ResponseWriter, req *http.Request) {
 
 	files, err := os.ReadDir(".")
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	filer := make([]string, 0)
@@ -366,7 +384,7 @@ func printSummaryTable(w http.ResponseWriter, db *sql.DB) {
 	res, err := db.Query("SELECT KontoNummer,Benämning,Saldo,StartSaldo,StartManad,Löpnr,SaldoArsskifte,ArsskifteManad FROM Konton ORDER BY Benämning")
 
 	if err != nil {
-		log.Fatal("printSummaryTable:", err)
+		log.Panic("printSummaryTable:", err)
 	}
 
 	var KontoNummer []byte    // size 20
@@ -386,7 +404,7 @@ func printSummaryTable(w http.ResponseWriter, db *sql.DB) {
 		acc := toUtf8(Benämning)
 		DbSaldo, err2 := decimal.NewFromString(strings.ReplaceAll(toUtf8(Saldo), ",", "."))
 		if err2 != nil {
-			log.Fatal("printSummaryTable:", err)
+			log.Panic("printSummaryTable:", err)
 		}
 
 		DaySaldo, TotSaldo := saldonKonto(db, acc, currDate)
@@ -405,7 +423,7 @@ func printSummaryTable(w http.ResponseWriter, db *sql.DB) {
 				strings.ReplaceAll(konto.DaySaldo, ",", "."),
 				" ", ""))
 		if err2 != nil {
-			log.Fatal("Dölj konton:", err2)
+			log.Panic("Dölj konton:", err2)
 		}
 
 		if DaySaldo.Equal(nolla) {
@@ -701,7 +719,7 @@ func monthlyReport(db *sql.DB, accName string, accYear int, accMonth int) Monthl
 order by datum,löpnr`, endDate, accName, accName)
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var fromAcc []byte // size 40
@@ -1109,8 +1127,7 @@ func monthly(w http.ResponseWriter, req *http.Request) {
 		var date []byte // size 10
 		// find date of last transaction
 		_ = db.QueryRow("SELECT MAX(Datum) FROM Transaktioner").Scan(&date)
-		accYear, _ = strconv.Atoi(toUtf8(date)[0:4])
-		accMonth, _ = strconv.Atoi(toUtf8(date)[5:7])
+		accYear, accMonth = årMånad(date)
 
 		// adjust date to today if last is later
 		now := time.Now()
@@ -1130,9 +1147,9 @@ func monthly(w http.ResponseWriter, req *http.Request) {
 	if db != nil {
 		var date []byte // size 10
 		_ = db.QueryRow("SELECT MIN(Datum) FROM Transaktioner").Scan(&date)
-		firstYear, _ := strconv.Atoi(toUtf8(date)[0:4])
+		firstYear, _ := årMånad(date)
 		_ = db.QueryRow("SELECT MAX(Datum) FROM Transaktioner").Scan(&date)
-		lastYear, _ := strconv.Atoi(toUtf8(date)[0:4])
+		lastYear, _ := årMånad(date)
 
 		data.MonthlyReport = monthlyReport(db, accName, accYear, accMonth)
 
@@ -1236,7 +1253,7 @@ func getTypeInNames() []string {
 	res, err := db.Query("SELECT Typ FROM Budget where Inkomst = 'J' ORDER BY Typ")
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var Typ []byte // size 40, index
@@ -1254,7 +1271,7 @@ func getTypeOutNames() []string {
 	res, err := db.Query("SELECT Typ FROM Budget where Inkomst = 'N' ORDER BY Typ")
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var Typ []byte // size 40, index

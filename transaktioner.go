@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"html/template"
 	"io"
 	"log"
@@ -44,7 +45,7 @@ func getTransactionsInDateRange(db *sql.DB, kontonamn string, startDate string, 
   where (datum < ?) and (datum >= ?) and ((FrånKonto = ?) or (TillKonto = ?))
 order by datum,löpnr`, endDate, startDate, kontonamn, kontonamn)
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var fromAcc []byte // size 40
@@ -163,7 +164,7 @@ order by datum,löpnr
 	}
 	res, err = db.QueryContext(ctx, querystring, b...)
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var fromAcc []byte // size 40
@@ -254,7 +255,7 @@ func htransactions(w http.ResponseWriter, req *http.Request) {
 	}
 
 	if db == nil {
-		renderMain(w, "no_database", nil)
+		renderMain(w, "no_database", "Transactions")
 	} else if err := c.Err(); err != nil {
 		writeMessage(w, "Felaktig sökning: "+err.Error()+".")
 	} else {
@@ -285,7 +286,7 @@ func handletransactions(w http.ResponseWriter, req *http.Request) {
 	comment := c.Text("comment", "Text", maxLenText)
 
 	if db == nil {
-		renderMain(w, "no_database", nil)
+		renderMain(w, "no_database", "Transactions")
 	} else {
 		var date []byte // size 10
 		_ = db.QueryRow("SELECT MIN(Datum) FROM Transaktioner").Scan(&date)
@@ -380,7 +381,7 @@ func raderaTransaction(w http.ResponseWriter, lopnr int, db *sql.DB) {
 		`DELETE FROM transaktioner WHERE (Löpnr=?)`, lopnr)
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 	renderTrans(w, "trans_raderad", RaderaTransactionData{Lopnr: lopnr})
 }
@@ -642,8 +643,12 @@ func editformTransaction(w http.ResponseWriter, lopnr int, db *sql.DB) {
 
 	err := db.QueryRowContext(ctx,
 		`SELECT FrånKonto,TillKonto,Typ,Datum,Vad,Vem,Belopp,Saldo,Fastöverföring,Text FROM transaktioner WHERE (Löpnr=?)`, lopnr).Scan(&fromAcc, &toAcc, &tType, &date, &what, &who, &amount, &saldo, &fixed, &comment)
+	if err == sql.ErrNoRows {
+		writeMessage(w, fmt.Sprintf("Transaktion med löpnr %d finns inte. Tryck visa för att uppdatera listan.", lopnr))
+		return
+	}
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var sort string
@@ -745,7 +750,7 @@ func updateTransactionSQL(lopnr int, db *sql.DB, fromAcc string, toAcc string, t
 		lopnr)
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 	return err
 }
@@ -759,7 +764,7 @@ func antalTransaktioner(db *sql.DB) int {
 	err := db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM Transaktioner`).Scan(&antal)
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	return antal
@@ -775,7 +780,7 @@ func hämtaTransaktion(db *sql.DB, lopnr int) (result transaction) {
 		`SELECT FrånKonto,TillKonto,Typ,Datum,Vad,Vem,Belopp,Löpnr,Saldo,Fastöverföring,Text from transaktioner
   where Löpnr = ?`, lopnr)
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var fromAcc []byte // size 40

@@ -72,8 +72,7 @@ func hanteraYResult(w http.ResponseWriter, req *http.Request) {
 	for _, kat := range katin {
 		belopp := sumKatYear(kat, selectYear, true)
 		sum := Dec2Str(belopp)
-		decimal.DivisionPrecision = 2
-		beloppm := belopp.Div(dec12)
+		beloppm := belopp.DivRound(dec12, 2)
 		summ := Dec2Str(beloppm)
 		if showNulls || (!belopp.Equal(decZero)) {
 			inkomster = append(inkomster, kategoriType{kat, sum, summ})
@@ -85,7 +84,7 @@ func hanteraYResult(w http.ResponseWriter, req *http.Request) {
 	for _, kat := range katut {
 		belopp := sumKatYear(kat, selectYear, false)
 		sum := Dec2Str(belopp)
-		beloppm := belopp.Div(dec12)
+		beloppm := belopp.DivRound(dec12, 2)
 		summ := Dec2Str(beloppm)
 		if showNulls || (!belopp.Equal(decZero)) {
 			utgifter = append(utgifter, kategoriType{kat, sum, summ})
@@ -97,7 +96,7 @@ func hanteraYResult(w http.ResponseWriter, req *http.Request) {
 	for _, place := range places {
 		belopp := sumPlaceYear(place, selectYear)
 		sum := Dec2Str(belopp)
-		beloppm := belopp.Div(dec12)
+		beloppm := belopp.DivRound(dec12, 2)
 		summ := Dec2Str(beloppm)
 		if showNulls || (!belopp.Equal(decZero)) {
 			utgifterplats = append(utgifterplats, kategoriType{place, sum, summ})
@@ -108,9 +107,9 @@ func hanteraYResult(w http.ResponseWriter, req *http.Request) {
 
 	var date []byte // size 10
 	_ = db.QueryRow("SELECT MIN(Datum) FROM Transaktioner").Scan(&date)
-	firstYear, _ := strconv.Atoi(toUtf8(date)[0:4])
+	firstYear, _ := årMånad(date)
 	_ = db.QueryRow("SELECT MAX(Datum) FROM Transaktioner").Scan(&date)
-	lastYear, _ := strconv.Atoi(toUtf8(date)[0:4])
+	lastYear, _ := årMånad(date)
 
 	var years []string
 	for i := firstYear; i <= lastYear; i++ {
@@ -151,14 +150,14 @@ func sumKatYear(kat string, selectYear int, intyp bool) decimal.Decimal {
 			`SELECT Belopp from transaktioner
   where (Typ = ? or Typ = ?) and Vad = ? and Datum >= ? and Datum <= ?`, "Insättning", "Fast Inkomst", kat, startstring, endstring)
 		if err != nil {
-			log.Fatal(err)
+			log.Panic(err)
 		}
 	} else {
 		res, err = db.QueryContext(ctx,
 			`SELECT Belopp from transaktioner
   where (Typ = ? or Typ = ?) and Vad = ? and Datum >= ? and Datum <= ?`, "Inköp", "Fast Utgift", kat, startstring, endstring)
 		if err != nil {
-			log.Fatal(err)
+			log.Panic(err)
 		}
 	}
 
@@ -169,7 +168,7 @@ func sumKatYear(kat string, selectYear int, intyp bool) decimal.Decimal {
 
 		decamount, err := decimal.NewFromString(toUtf8(amount))
 		if err != nil {
-			log.Fatal(err)
+			log.Panic(err)
 		}
 
 		result = result.Add(decamount)
@@ -194,7 +193,7 @@ func sumPlaceYear(kat string, selectYear int) decimal.Decimal {
 		`SELECT Belopp from transaktioner
   where TillKonto = ? and Datum >= ? and Datum <= ?`, kat, startstring, endstring)
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var amount []byte // BCD / Decimal Precision 19
@@ -204,7 +203,7 @@ func sumPlaceYear(kat string, selectYear int) decimal.Decimal {
 
 		decamount, err := decimal.NewFromString(toUtf8(amount))
 		if err != nil {
-			log.Fatal(err)
+			log.Panic(err)
 		}
 
 		result = result.Add(decamount)
@@ -564,7 +563,7 @@ func hanteraY3Result(w http.ResponseWriter, req *http.Request) {
 	log.Println("Func hanteraY3Result")
 
 	if db == nil {
-		renderMain(w, "no_database", nil)
+		renderMain(w, "no_database", "3årsresultat")
 		return
 	}
 
@@ -589,7 +588,7 @@ func hanteraY3Result(w http.ResponseWriter, req *http.Request) {
   where (Typ = ? or Typ = ? or Typ = ? or Typ = ?) and Datum >= ? and Datum <= ?`,
 		"Insättning", "Fast Inkomst", "Inköp", "Fast Utgift", startstring, endstring)
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var typBuf []byte
@@ -600,7 +599,7 @@ func hanteraY3Result(w http.ResponseWriter, req *http.Request) {
 
 		decamount, err := decimal.NewFromString(toUtf8(amountBuf))
 		if err != nil {
-			log.Fatal(err)
+			log.Panic(err)
 		}
 
 		dateStr := toUtf8(dateBuf)
@@ -669,7 +668,7 @@ func hanteraY10Result(w http.ResponseWriter, req *http.Request) {
 	log.Println("Func hanteraY10Result")
 
 	if db == nil {
-		renderMain(w, "no_database", nil)
+		renderMain(w, "no_database", "10årsresultat")
 		return
 	}
 
@@ -695,7 +694,7 @@ func hanteraY10Result(w http.ResponseWriter, req *http.Request) {
   where (Typ = ? or Typ = ? or Typ = ? or Typ = ?) and Datum >= ? and Datum <= ?`,
 		"Insättning", "Fast Inkomst", "Inköp", "Fast Utgift", startstring, endstring)
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var typBuf []byte
@@ -706,7 +705,7 @@ func hanteraY10Result(w http.ResponseWriter, req *http.Request) {
 
 		decamount, err := decimal.NewFromString(toUtf8(amountBuf))
 		if err != nil {
-			log.Fatal(err)
+			log.Panic(err)
 		}
 
 		dateStr := toUtf8(dateBuf)

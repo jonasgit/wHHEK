@@ -388,7 +388,7 @@ func antalFastaTransaktioner(db *sql.DB) int {
 	err := db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM Överföringar`).Scan(&antal)
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	return antal
@@ -403,7 +403,7 @@ func hämtaFastTransaktion(db *sql.DB, lopnr int) (result fixedtransaction) {
 	res, err = db.QueryContext(ctx, `SELECT FrånKonto,TillKonto,Belopp,Datum,HurOfta,Vad,Vem,Löpnr,Kontrollnr,TillDatum,Rakning FROM Överföringar
   where Löpnr = ?`, lopnr)
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var FrånKonto []byte  // size 40

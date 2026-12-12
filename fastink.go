@@ -17,7 +17,7 @@ func editfastinkHTML(w http.ResponseWriter, req *http.Request) {
 
 func skapaFastInkomst(db *sql.DB, vad string, konto string, vem string, plats string, summa decimal.Decimal, datum string, hurofta string) error {
 	if db == nil {
-		log.Fatal("skapaFastInkomst anropad med db=nil")
+		log.Panic("skapaFastInkomst anropad med db=nil")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -26,7 +26,7 @@ func skapaFastInkomst(db *sql.DB, vad string, konto string, vem string, plats st
 		`INSERT INTO Överföringar (FrånKonto,TillKonto,Belopp,Datum,HurOfta, Vad, Vem, Kontrollnr, TillDatum, Rakning) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, plats, konto, summa, datum, hurofta, vad, vem, nästaKontrollnr(db), "---", "N")
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	return err

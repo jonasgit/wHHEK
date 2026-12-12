@@ -935,6 +935,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 {{define "meddelande"}}<p>{{.}}</p>
 {{end}}
 
+{{/* Sidan (.) kräver en öppen databas. */}}
 {{define "no_database"}}
-Transactions: No database open<p>
+{{.}}: No database open<p>
 {{end}}

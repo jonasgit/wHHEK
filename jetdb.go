@@ -33,7 +33,7 @@ func openJetDB(filename string, ro bool) *sql.DB {
 
 	db, err := connectJetDB(filename, ro)
 	if err != nil {
-		log.Fatal(err)
+		log.Println("openJetDB:", err)
 		return nil
 	}
 	currentDatabase = filename

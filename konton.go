@@ -56,7 +56,7 @@ func printKonton(w http.ResponseWriter, db *sql.DB, data AccountListData) {
 	res, err := db.Query("SELECT KontoNummer,Benämning,Saldo,StartSaldo,StartManad,Löpnr,SaldoArsskifte,ArsskifteManad FROM Konton")
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var accounts []konto
@@ -100,7 +100,7 @@ func printKonton(w http.ResponseWriter, db *sql.DB, data AccountListData) {
 	// Use template for rendering
 	tmpl, err := template.New("konton").ParseFS(htmlTemplates, "html/konton.html")
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	data.Accounts = accounts
@@ -108,7 +108,7 @@ func printKonton(w http.ResponseWriter, db *sql.DB, data AccountListData) {
 
 	err = tmpl.Execute(w, data)
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 }
 
@@ -122,7 +122,7 @@ func raderaKonto(lopnr int, db *sql.DB) string {
 		`DELETE FROM Konton WHERE (Löpnr=?)`, lopnr)
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 	return fmt.Sprintf("Konto med löpnr %d raderat.", lopnr)
 }
@@ -321,7 +321,7 @@ func updateKontoSaldo(db *sql.DB, Benamning string, Saldo decimal.Decimal) {
 		`UPDATE Konton SET Saldo = ? WHERE (Löpnr=?)`, amount, lopnr)
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 	//fmt.Println("Konto uppdaterad, nytt saldo.", Benamning, amount)
 }
@@ -397,7 +397,7 @@ func getAccNames() []string {
 	res, err := db.Query("SELECT Benämning FROM Konton ORDER BY Benämning")
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var Benämning []byte // size 40, index
@@ -418,7 +418,7 @@ func antalKonton(db *sql.DB) int {
 	err := db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM Konton`).Scan(&antal)
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	return antal
@@ -434,7 +434,7 @@ func hämtakontoID(db *sql.DB, accName string) int {
   from konton
   where benämning = ?`, accName).Scan(&Löpnr)
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	return Löpnr
@@ -455,7 +455,7 @@ func hämtaKonto(db *sql.DB, lopnr int) konto {
 	err := db.QueryRowContext(ctx,
 		`SELECT KontoNummer,Benämning,Saldo,StartSaldo,StartManad,SaldoArsskifte,ArsskifteManad FROM Konton WHERE (Löpnr=?)`, lopnr).Scan(&KontoNummer, &Benämning, &Saldo, &StartSaldo, &StartManad, &SaldoArsskifte, &ArsskifteManad)
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var retkonto konto
@@ -501,7 +501,7 @@ func saldoKonto(db *sql.DB, accName string, endDate string) decimal.Decimal {
 order by datum,löpnr`, endDate, accName, accName)
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var fromAcc []byte // size 40
@@ -573,7 +573,7 @@ func saldonKonto(db *sql.DB, accName string, endDate string) (decimal.Decimal, d
 order by datum,löpnr`, accName, accName)
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var fromAcc []byte // size 40

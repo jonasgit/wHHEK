@@ -17,7 +17,7 @@ func editfastovfHTML(w http.ResponseWriter, req *http.Request) {
 
 func skapaFastOverforing(db *sql.DB, franKonto string, tillKonto string, vem string, summa decimal.Decimal, datum string, hurofta string) error {
 	if db == nil {
-		log.Fatal("skapaFastOverforing anropad med db=nil")
+		log.Panic("skapaFastOverforing anropad med db=nil")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -27,7 +27,7 @@ func skapaFastOverforing(db *sql.DB, franKonto string, tillKonto string, vem str
 		franKonto, tillKonto, summa, datum, hurofta, "---", vem, nil, "---", "N")
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	return err

@@ -32,7 +32,8 @@ func openSqlite(filename string) *sql.DB {
 
 	db, err := sql.Open("sqlite3", filename)
 	if err != nil {
-		log.Fatal(err)
+		log.Println("openSqlite:", err)
+		return nil
 	}
 
 	currentDatabase = filename
@@ -100,7 +101,7 @@ func getdbpw(db *sql.DB) string {
 		return " "
 	}
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 	pw := toUtf8(Losenord)
 	//log.Printf("getdbpwd %s %d\n", pw, len(pw))

@@ -7,7 +7,9 @@ import (
 	"log"
 	"math"
 	"runtime"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"golang.org/x/text/encoding/charmap"
@@ -196,4 +198,19 @@ func Dec2Str3Sig(summa decimal.Decimal) string {
 func getCurrentFuncName() string {
 	pc, _, _, _ := runtime.Caller(1)
 	return runtime.FuncForPC(pc).Name()
+}
+
+// årMånad läser år och månad ur ett datum ÅÅÅÅ-MM-DD. Saknas datumet (t.ex.
+// MIN(Datum) i en tom tabell) eller är det trasigt ges innevarande år och månad.
+func årMånad(datum []byte) (int, int) {
+	s := toUtf8(datum)
+	if len(s) >= 7 {
+		år, errÅ := strconv.Atoi(s[0:4])
+		månad, errM := strconv.Atoi(s[5:7])
+		if errÅ == nil && errM == nil {
+			return år, månad
+		}
+	}
+	now := time.Now()
+	return now.Year(), int(now.Month())
 }

@@ -52,14 +52,14 @@ func sumKatToday(kat string, selectYear int, intyp bool) decimal.Decimal {
 			`SELECT Belopp from transaktioner
   where (Typ = ? or Typ = ?) and Vad = ? and Datum >= ? and Datum <= ?`, "Insättning", "Fast Inkomst", kat, startstring, endstring)
 		if err != nil {
-			log.Fatal(err)
+			log.Panic(err)
 		}
 	} else {
 		res, err = db.QueryContext(ctx,
 			`SELECT Belopp from transaktioner
   where (Typ = ? or Typ = ?) and Vad = ? and Datum >= ? and Datum <= ?`, "Inköp", "Fast Utgift", kat, startstring, endstring)
 		if err != nil {
-			log.Fatal(err)
+			log.Panic(err)
 		}
 	}
 
@@ -70,7 +70,7 @@ func sumKatToday(kat string, selectYear int, intyp bool) decimal.Decimal {
 
 		decamount, err := decimal.NewFromString(toUtf8(amount))
 		if err != nil {
-			log.Fatal(err)
+			log.Panic(err)
 		}
 
 		result = result.Add(decamount)
@@ -96,8 +96,6 @@ func hanteraYBR(w http.ResponseWriter, req *http.Request) {
 	var inkomster []YBRkategoriType
 	var utgifter []YBRkategoriType
 
-	decimal.DivisionPrecision = 2
-
 	decZero := decimal.NewFromInt(0)
 	dec100 := decimal.NewFromInt(100)
 	dec365 := decimal.NewFromInt(365)
@@ -113,8 +111,8 @@ func hanteraYBR(w http.ResponseWriter, req *http.Request) {
 			budgetproc = "∞"
 			prognos = "∞"
 		} else {
-			budgetproc = belopp.Div(budgetsum).Mul(dec100).String()
-			beloppdag := belopp.Div(decDay).Mul(dec365).Div(budgetsum).Mul(dec100)
+			budgetproc = belopp.DivRound(budgetsum, 2).Mul(dec100).String()
+			beloppdag := belopp.DivRound(decDay, 2).Mul(dec365).DivRound(budgetsum, 2).Mul(dec100)
 			prognos = beloppdag.String()
 
 		}
@@ -133,8 +131,8 @@ func hanteraYBR(w http.ResponseWriter, req *http.Request) {
 			budgetproc = "∞"
 			prognos = "∞"
 		} else {
-			budgetproc = belopp.Div(budgetsum).Mul(dec100).String()
-			beloppdag := belopp.Div(decDay).Mul(dec365).Div(budgetsum).Mul(dec100)
+			budgetproc = belopp.DivRound(budgetsum, 2).Mul(dec100).String()
+			beloppdag := belopp.DivRound(decDay, 2).Mul(dec365).DivRound(budgetsum, 2).Mul(dec100)
 			prognos = beloppdag.String()
 		}
 		if showNulls || (!belopp.Equal(decZero)) {

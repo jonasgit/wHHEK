@@ -61,7 +61,7 @@ table,th,td { border: 1px solid black }
             <td>{{.Sex}}</td>
             <td>{{.Lopnr}}</td>
             <td><form method="POST" action="/personer"><input type="hidden" id="lopnr" name="lopnr" value="{{.Lopnr}}"><input type="hidden" id="action" name="action" value="editform"><input type="submit" value="Redigera"></form></td>
-            <td><form method="POST" action="/personer"><input type="hidden" id="lopnr" name="lopnr" value="{{.Lopnr}}"><input type="hidden" id="action" name="action" value="radera"><input type="checkbox" id="OK" name="OK" required><label for="OK">OK</label><input type="submit" value="Radera"></form></td></tr>
+            <td><form method="POST" action="/personer"><input type="hidden" id="lopnr" name="lopnr" value="{{.Lopnr}}"><input type="hidden" id="action" name="action" value="radera"><input type="checkbox" id="OK{{.Lopnr}}" name="OK" required><label for="OK{{.Lopnr}}">OK</label><input type="submit" value="Radera"></form></td>
         </tr>
         {{end}}
     </tbody>

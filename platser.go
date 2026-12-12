@@ -38,7 +38,7 @@ func antalPlatser(db *sql.DB) int {
 	err := db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM Platser`).Scan(&antal)
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	return antal
@@ -56,7 +56,7 @@ func hämtaPlats(db *sql.DB, lopnr int) Plats {
 	err := db.QueryRowContext(ctx,
 		`SELECT Namn,Gironummer,Typ,RefKonto FROM Platser WHERE (Löpnr=?)`, lopnr).Scan(&Namn, &Gironummer, &Typ, &RefKonto)
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var retplats Plats
@@ -75,7 +75,7 @@ func getPlatser(db *sql.DB) []Plats {
 
 	rows, err := db.QueryContext(ctx, "SELECT Löpnr, Namn, Gironummer, Typ, RefKonto FROM Platser")
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 	defer rows.Close()
 
@@ -88,7 +88,7 @@ func getPlatser(db *sql.DB) []Plats {
 		var RefKonto []byte
 		err := rows.Scan(&p.Lopnr, &Namn, &Gironummer, &Typ, &RefKonto)
 		if err != nil {
-			log.Fatal(err)
+			log.Panic(err)
 		}
 		p.Namn = toUtf8(Namn)
 		p.Gironummer = toUtf8(Gironummer)
@@ -229,7 +229,7 @@ func getPlaceNames() []string {
 	res, err := db.Query("select DISTINCT Namn from Platser union select DISTINCT TillKonto from Transaktioner where TillKonto <> '---' and (Typ = 'Inköp' or Typ = 'Fast Utgift') order by Namn")
 
 	if err != nil {
-		log.Fatal(err)
+		log.Panic(err)
 	}
 
 	var Namn []byte
