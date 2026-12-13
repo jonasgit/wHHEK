@@ -49,6 +49,7 @@
     <h1>{{.DBName}}</h1>
     <h2>Avstämning konto</h2>
     Datum från {{.StartDate}} till {{.EndDate}}<p>
+    {{if .Varning}}<p><b>{{.Varning}}</b></p>{{end}}
       <table style="width:100%">
 	<tr>Transaktioner från bankens fil</tr>
 	<tr>

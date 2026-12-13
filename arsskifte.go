@@ -260,7 +260,6 @@ func renderArsskifte(w http.ResponseWriter, name string, page ArsskiftePageView)
 }
 
 func hanteraArsskifte(w http.ResponseWriter, req *http.Request) {
-	log.Printf("arsskifte: %s action=%q", req.Method, req.FormValue("action"))
 	now := time.Now()
 
 	page := ArsskiftePageView{
@@ -270,7 +269,10 @@ func hanteraArsskifte(w http.ResponseWriter, req *http.Request) {
 		Budgetval: arsskifteBudgetBudget,
 	}
 
-	if req.Method == http.MethodPost && page.HasDB {
+	if err := req.ParseForm(); err != nil {
+		log.Printf("arsskifte: %v", err)
+		page.ErrorMessage = formErrorText(err)
+	} else if req.Method == http.MethodPost && page.HasDB {
 		switch req.FormValue("action") {
 		case "backup":
 			backup, err := sakerhetskopiera(currentDatabase, now)
@@ -280,11 +282,16 @@ func hanteraArsskifte(w http.ResponseWriter, req *http.Request) {
 				page.Message = "Säkerhetskopia sparad som " + backup + "."
 			}
 		case "utfor":
-			page.Budgetval = req.FormValue("budget")
+			c := newFormCheck(req)
+			// Vid fel visas standardvalet igen; inget utförs eftersom c.Err() != nil.
+			if v := c.OneOf("budget", "Budget", arsskifteBudgetNoll, arsskifteBudgetBudget, arsskifteBudgetUtfall); v != "" {
+				page.Budgetval = v
+			}
 			page.Year = req.FormValue("year")
 			year := 0
-			var err error
-			if page.Budgetval == arsskifteBudgetUtfall {
+			err := c.Err()
+			if err == nil && page.Budgetval == arsskifteBudgetUtfall {
+				// parseArsskifteYear godtar bara två eller fyra siffror.
 				year, err = parseArsskifteYear(page.Year, now)
 			}
 			var res ArsskifteResult
@@ -301,6 +308,8 @@ func hanteraArsskifte(w http.ResponseWriter, req *http.Request) {
 			page.ErrorMessage = "Okänd åtgärd."
 		}
 	}
+
+	log.Printf("arsskifte: %s action=%q", req.Method, req.FormValue("action"))
 
 	// Med htmx byts bara resultatrutan ut.
 	if req.Header.Get("HX-Request") == "true" {

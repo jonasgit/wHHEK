@@ -27,6 +27,7 @@ const (
 	maxLenHurOfta      = 15 // Överföringar.HurOfta
 	maxLenRakning      = 1  // Överföringar.Rakning
 	maxLenManad        = 10 // Konton.StartManad, Budget.StartMånad
+	maxLenDatum        = 10 // Transaktioner.Datum, Överföringar.Datum
 	maxLenPlatsNamn    = 40 // Platser.Namn
 	maxLenGironummer   = 20 // Platser.Gironummer
 	maxLenPlatsTyp     = 2  // Platser.Typ
@@ -279,11 +280,48 @@ func (c *formCheck) Month(name, label string) string {
 	return ""
 }
 
+// Största tillåtna storlek på en förfrågan. Formulären är små, men chattens
+// historik kan vara upp till maxLenChatHistory. Kontoutdrag som laddas upp för
+// avstämning får vara större.
+const (
+	maxRequestBody = 4 << 20
+	maxUploadBody  = 32 << 20
+)
+
+// uploadPaths är sidorna som tar emot filer.
+var uploadPaths = map[string]bool{"/acccmp": true}
+
+// limitRequestBody begränsar hur mycket som läses från en förfrågan, så att en
+// för stor förfrågan ger ett fel i stället för att fylla minnet.
+func limitRequestBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		limit := int64(maxRequestBody)
+		if uploadPaths[req.URL.Path] {
+			limit = maxUploadBody
+		}
+		if req.ContentLength > limit {
+			http.Error(w, "Förfrågan är för stor.", http.StatusRequestEntityTooLarge)
+			return
+		}
+		req.Body = http.MaxBytesReader(w, req.Body, limit)
+		next.ServeHTTP(w, req)
+	})
+}
+
+// formErrorText beskriver ett fel från ParseForm/ParseMultipartForm för användaren.
+func formErrorText(err error) string {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		return fmt.Sprintf("Formulärdata är för stort (högst %d MB).", tooLarge.Limit>>20)
+	}
+	return "Kunde inte läsa formulärdata."
+}
+
 // parseFormOrFail läser formuläret. Vid fel skrivs ett felsvar och false returneras.
 func parseFormOrFail(w http.ResponseWriter, req *http.Request) bool {
 	if err := req.ParseForm(); err != nil {
 		log.Println("Kunde inte läsa formulärdata: ", err)
-		http.Error(w, "Kunde inte läsa formulärdata.", http.StatusBadRequest)
+		http.Error(w, formErrorText(err), http.StatusBadRequest)
 		return false
 	}
 	return true

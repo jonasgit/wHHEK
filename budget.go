@@ -347,28 +347,26 @@ func renderBudgetPage(w http.ResponseWriter, page BudgetPageView) {
 }
 
 func hanteraBudget(w http.ResponseWriter, req *http.Request) {
-	log.Printf("budget: %s action=%q lopnr=%q", req.Method, req.FormValue("action"), req.FormValue("lopnr"))
-
 	page := BudgetPageView{
 		Database: currentDatabase,
 	}
 
 	if err := req.ParseForm(); err != nil {
 		log.Printf("budget: parse form: %v", err)
-		page.ErrorMessage = "Kunde inte läsa formulärdata."
+		page.ErrorMessage = formErrorText(err)
 		renderBudgetPage(w, page)
 		return
 	}
+	log.Printf("budget: %s action=%q lopnr=%q", req.Method, req.FormValue("action"), req.FormValue("lopnr"))
 
 	formaction := req.FormValue("action")
-	lopnr := -1
-	if lopnrStr := req.FormValue("lopnr"); lopnrStr != "" {
-		var err error
-		lopnr, err = strconv.Atoi(lopnrStr)
-		if err != nil {
-			log.Printf("budget: ogiltigt lopnr %q: %v", lopnrStr, err)
-			page.ErrorMessage = fmt.Sprintf("Ogiltigt löpnr: %s", lopnrStr)
-		}
+	lopnrCheck := newFormCheck(req)
+	lopnr := lopnrCheck.Lopnr("lopnr")
+	if err := lopnrCheck.Err(); err != nil {
+		log.Printf("budget: %v", err)
+		page.ErrorMessage = err.Error()
+	} else if lopnr < 0 && (formaction == "editform" || formaction == "update") {
+		page.ErrorMessage = "Löpnr saknas."
 	}
 
 	var editForm *BudgetEditForm

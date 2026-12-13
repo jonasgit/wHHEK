@@ -6,6 +6,8 @@ import (
 	"bufio"
 	"database/sql"
 	"encoding/csv"
+	"errors"
+	"fmt"
 	"html/template"
 	"io"
 	"log"
@@ -86,6 +88,7 @@ func readCsvFile(f multipart.File, filtyp string) [][]string {
 		r = charmap.ISO8859_1.NewDecoder().Reader(f)
 	}
 	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 64*1024), 1<<20)
 	for scanner.Scan() {
 		textline := scanner.Text()
 		rcsv := csv.NewReader(strings.NewReader(textline))
@@ -105,30 +108,68 @@ func readCsvFile(f multipart.File, filtyp string) [][]string {
 			res = append(res, record)
 		}
 	}
+	if err := scanner.Err(); err != nil {
+		log.Println(err, getCurrentFuncName())
+	}
 
 	return res
 }
 
-func finddaterange(records [][]string, filtyp string) (string, string) {
-	var firstdate = "2999-12-31"
-	var lastdate = "1100-01-01"
+// utdragRad är en rad i bankens fil som gick att tolka.
+type utdragRad struct {
+	radnr  int // index i records
+	amount decimal.Decimal
+	date   time.Time
+}
 
+// Största antal rader som läses ur bankens fil.
+const maxUtdragRader = 100000
+
+// läsUtdragRader tolkar belopp och datum på raderna efter rubrikraderna. Rader
+// som inte går att tolka (t.ex. tomma rader eller summarader) hoppas över och
+// deras radnummer (från 1) returneras i felrader.
+func läsUtdragRader(records [][]string, filtyp string) (rader []utdragRad, felrader []int) {
 	headlines := bankheadlines(filtyp)
-
+	if headlines < 0 {
+		return nil, nil
+	}
 	for radnr, rad := range records {
 		if radnr < headlines {
-			// ignore header
-		} else {
-			date := findDateCol(rad, filtyp)
-			if date < firstdate {
-				firstdate = date
-			}
-			if date > lastdate {
-				lastdate = date
-			}
+			continue
+		}
+		// Som tidigare: första ordet i kolumnen, med andra tecken än siffror,
+		// decimaltecken och minustecken borttagna. Utan siffror är raden ogiltig.
+		amountcol := strings.TrimSpace(findAmount(rad, filtyp))
+		if f := strings.Fields(amountcol); len(f) > 0 {
+			amountcol = f[0]
+		}
+		var amount decimal.Decimal
+		errA := fmt.Errorf("belopp saknas: %q", amountcol)
+		if strings.ContainsAny(amountcol, "0123456789") {
+			amount, errA = decimal.NewFromString(SanitizeAmount(amountcol))
+		}
+		date, errD := time.Parse("2006-01-02", findDateCol(rad, filtyp))
+		if errA != nil || errD != nil {
+			log.Println("Avstämning: hoppar över rad", radnr+1, errA, errD, getCurrentFuncName())
+			felrader = append(felrader, radnr+1)
+			continue
+		}
+		rader = append(rader, utdragRad{radnr: radnr, amount: amount, date: date})
+	}
+	return rader, felrader
+}
+
+// utdragDatumIntervall är första och sista datumet bland raderna.
+func utdragDatumIntervall(rader []utdragRad) (first, last time.Time) {
+	for i, r := range rader {
+		if i == 0 || r.date.Before(first) {
+			first = r.date
+		}
+		if i == 0 || r.date.After(last) {
+			last = r.date
 		}
 	}
-	return firstdate, lastdate
+	return first, last
 }
 
 func radnrInAvst(radnr int, avst []matchning) (lopnr int, radnrInAvst bool, klassning int) {
@@ -220,24 +261,32 @@ func amountEquals(dbrad transaction, amount decimal.Decimal, kontonamn string, f
 	return dbrad.amount.Equal(amount)
 }
 
+// col är kolumn i på raden, eller "" om raden är för kort.
+func col(rad []string, i int) string {
+	if i < 0 || i >= len(rad) {
+		return ""
+	}
+	return rad[i]
+}
+
 func findAmount(rad []string, filtyp string) string {
 	// Index för vilken kolumn som innehåller summan för transaktionen
 	// första/vänstra kolumnen = 0
 	switch filtyp {
 	case "morrowcsv":
-		return rad[6]
+		return col(rad, 6)
 	case "swedbcsv":
-		return rad[10]
+		return col(rad, 10)
 	case "resursxlsx":
-		return rad[4]
+		return col(rad, 4)
 	case "revolutcsv":
-		return rad[5]
+		return col(rad, 5)
 	case "eurocardxls":
-		return rad[6]
+		return col(rad, 6)
 	case "okq8csv":
-		return rad[3]
+		return col(rad, 3)
 	case "lunarcsv":
-		return rad[8]
+		return col(rad, 8)
 	default:
 		log.Println("Okänd filtyp:", filtyp, getCurrentFuncName())
 		return ""
@@ -247,7 +296,11 @@ func findAmount(rad []string, filtyp string) string {
 // parse from string "29 feb 2006" to type time.Time
 func parsedateSwe(datum string) time.Time {
 	var date time.Time
-	strs := strings.Split(datum, " ")
+	strs := strings.Fields(datum)
+	if len(strs) != 3 {
+		log.Println("Ogiltigt datum:", datum, getCurrentFuncName())
+		return time.Unix(0, 0)
+	}
 	day, err := strconv.Atoi(strs[0])
 	if err != nil {
 		log.Println("Fatal day", err, getCurrentFuncName())
@@ -259,7 +312,7 @@ func parsedateSwe(datum string) time.Time {
 		return time.Unix(0, 0)
 	}
 	var month time.Month = 0
-	switch strs[1] {
+	switch strings.ToLower(strs[1]) {
 	case "jan":
 		month = 1
 	case "feb":
@@ -289,6 +342,10 @@ func parsedateSwe(datum string) time.Time {
 		return time.Unix(0, 0)
 	}
 
+	if day < 1 || day > 31 {
+		log.Println("Ogiltig dag:", datum, getCurrentFuncName())
+		return time.Unix(0, 0)
+	}
 	location := time.FixedZone("CET", 0)
 	date = time.Date(year, month, day, 12, 0, 0, 0, location)
 	return date
@@ -299,7 +356,7 @@ func findDateCol(rad []string, filtyp string) string {
 	// första/vänstra kolumnen = 0
 	switch filtyp {
 	case "morrowcsv":
-		dateraw := rad[0]
+		dateraw := col(rad, 0)
 		date, err := time.Parse("02.01.2006", dateraw)
 		if err != nil {
 			log.Println(err, getCurrentFuncName())
@@ -307,25 +364,25 @@ func findDateCol(rad []string, filtyp string) string {
 		}
 		return date.Format("2006-01-02")
 	case "swedbcsv":
-		return rad[6]
+		return col(rad, 6)
 	case "resursxlsx":
-		return rad[0]
+		return col(rad, 0)
 	case "revolutcsv":
-		strs := strings.Split(rad[2], " ")
+		strs := strings.Split(col(rad, 2), " ")
 		return strs[0]
 	case "eurocardxls":
-		days, err := strconv.Atoi(rad[0])
+		days, err := strconv.Atoi(strings.TrimSpace(col(rad, 0)))
 		if err != nil {
 			log.Println(err, getCurrentFuncName())
 			return ""
 		}
 		return ExcelDay(days)
 	case "okq8csv":
-		dateraw := rad[0]
+		dateraw := col(rad, 0)
 		date := parsedateSwe(dateraw)
 		return date.Format("2006-01-02")
 	case "lunarcsv":
-		return rad[0]
+		return col(rad, 0)
 	default:
 		log.Println("Okänd filtyp:", filtyp, getCurrentFuncName())
 		return ""
@@ -357,104 +414,29 @@ func bankheadlines(filtyp string) int {
 	return headlines
 }
 
-func matchaUtdrag(records [][]string, dbtrans []transaction, kontonamn string, filtyp string) (result []matchning) {
-	headlines := bankheadlines(filtyp)
-
+// matchaUtdrag paras ihop raderna i bankens fil med transaktionerna i databasen:
+// först de med samma belopp och datum, sedan de med samma belopp och datum
+// inom tio dagar.
+func matchaUtdrag(rader []utdragRad, dbtrans []transaction, kontonamn string, filtyp string) (result []matchning) {
 	// Pass 1: Exakt matchning
-	for radnr, rad := range records {
-		if radnr < headlines {
-			// ignore header
-		} else {
-			amountcol := findAmount(rad, filtyp)
-			amountstrs := strings.Split(amountcol, " ")
-			amountstr := SanitizeAmount(amountstrs[0])
-			if DEBUG_ON {
-				//log.Println("jämför amount string ", amountstr, " ", amountcol, getCurrentFuncName())
-			}
-			radAmount, err := decimal.NewFromString(amountstr)
-			if err != nil {
-				log.Println("matcha error:", err, amountstr, getCurrentFuncName())
-				return
-			}
-			datecol := findDateCol(rad, filtyp)
-			raddate, err := time.Parse("2006-01-02", datecol)
-			if err != nil {
-				log.Println("date parse error:", err, datecol, getCurrentFuncName())
-				return
-			}
-			if DEBUG_ON {
-				//log.Println("jämför datum string ", datecol, " time.Time ", raddate)
-			}
-			for _, dbrad := range dbtrans {
-				if amountEquals(dbrad, radAmount, kontonamn, filtyp) {
-					if raddate == dbrad.date {
-						if transNotMatched(radnr, dbrad.lopnr, result) {
-							var match matchning
-							match.dblopnr = dbrad.lopnr
-							match.utdragid = radnr
-							match.klassning = 1
-							result = append(result, match)
-							if DEBUG_ON {
-								//log.Println("matchar allt ", dbrad.lopnr, " ", radnr)
-							}
-						} else {
-							if DEBUG_ON {
-								//log.Println("hittad tidigare")
-							}
-						}
-					} else {
-						if DEBUG_ON {
-							//log.Println("datum matchar inte")
-						}
-					}
-				} else {
-					if DEBUG_ON {
-						//log.Println("summan matchar inte ", dbrad.amount, dbrad.tType)
-					}
-				}
+	for _, rad := range rader {
+		for _, dbrad := range dbtrans {
+			if amountEquals(dbrad, rad.amount, kontonamn, filtyp) && rad.date.Equal(dbrad.date) &&
+				transNotMatched(rad.radnr, dbrad.lopnr, result) {
+				result = append(result, matchning{dblopnr: dbrad.lopnr, utdragid: rad.radnr, klassning: 1})
 			}
 		}
 	}
 
 	// Pass 2: Fuzzy matchning
-	for radnr, rad := range records {
-		if radnr < headlines {
-			// ignore header
-		} else {
-			amountcol := findAmount(rad, filtyp)
-			amountstrs := strings.Split(amountcol, " ")
-			amountstr := SanitizeAmount(amountstrs[0])
-			radAmount, err := decimal.NewFromString(amountstr)
-			if err != nil {
-				log.Println("matcha fuzzy:", err, getCurrentFuncName())
-				return
+	for _, rad := range rader {
+		for _, dbrad := range dbtrans {
+			if !amountEquals(dbrad, rad.amount, kontonamn, filtyp) {
+				continue
 			}
-			datecol := findDateCol(rad, filtyp)
-			raddate, err := time.Parse("2006-01-02", datecol)
-			if err != nil {
-				log.Println("date parse error:", err, datecol, getCurrentFuncName())
-				return
-			}
-
-			for _, dbrad := range dbtrans {
-				if amountEquals(dbrad, radAmount, kontonamn, filtyp) {
-					inRange, err := DateWithinRange(raddate, dbrad.date, 10)
-					if err != nil {
-						log.Println(err, getCurrentFuncName())
-						return
-					}
-
-					if inRange {
-						if transNotMatched(radnr, dbrad.lopnr, result) {
-							var match matchning
-							match.dblopnr = dbrad.lopnr
-							match.utdragid = radnr
-							match.klassning = 2
-							result = append(result, match)
-
-						}
-					}
-				}
+			inRange, _ := DateWithinRange(rad.date, dbrad.date, 10)
+			if inRange && transNotMatched(rad.radnr, dbrad.lopnr, result) {
+				result = append(result, matchning{dblopnr: dbrad.lopnr, utdragid: rad.radnr, klassning: 2})
 			}
 		}
 	}
@@ -476,13 +458,16 @@ type Acccomp2Data struct {
 	DBName     string
 	StartDate  string
 	EndDate    string
+	Varning    string
 	BankHeader []string
 	BankRader  []ItemDataArr
 	DBHeader   []string
 	DBRader    []ItemDataArr
 }
 
-func printAvstämning(w http.ResponseWriter, db *sql.DB, kontonamn string, filtyp string, filen multipart.File) {
+// printAvstämning visar bankens fil bredvid kontots transaktioner. Ett fel
+// returneras om filen inte gick att läsa; då har ingenting skrivits till w.
+func printAvstämning(w http.ResponseWriter, db *sql.DB, kontonamn string, filtyp string, filen multipart.File) error {
 	log.Println("printavstämning kontonamn:", kontonamn, getCurrentFuncName())
 	log.Println("printavstämning filtyp:", filtyp, getCurrentFuncName())
 
@@ -507,25 +492,30 @@ func printAvstämning(w http.ResponseWriter, db *sql.DB, kontonamn string, filty
 	case "lunarcsv":
 		records = readCsvFile(filen, filtyp)
 	default:
-		log.Println("Okänd filtyp:", filtyp, getCurrentFuncName())
-		return
+		return fmt.Errorf("okänd filtyp %q", filtyp)
 	}
 	log.Println("Read file. Antal rader:", len(records), getCurrentFuncName())
-	firstdatestr, lastdatestr := finddaterange(records, filtyp)
-
-	var firstdate time.Time
-	var lastdate time.Time
-	var err error
-
-	firstdate, err = time.Parse("2006-01-02", firstdatestr)
-	if err != nil {
-		log.Println("first date", err, getCurrentFuncName())
-		return
+	if len(records) > maxUtdragRader {
+		return fmt.Errorf("filen har för många rader (%d, högst %d)", len(records), maxUtdragRader)
 	}
-	lastdate, err = time.Parse("2006-01-02", lastdatestr)
-	if err != nil {
-		log.Println("last date", err, getCurrentFuncName())
-		return
+
+	rader, felrader := läsUtdragRader(records, filtyp)
+	if len(rader) == 0 {
+		return errors.New("inga transaktioner kunde läsas ur filen; kontrollera att rätt filtyp är vald")
+	}
+	firstdate, lastdate := utdragDatumIntervall(rader)
+	var varning string
+	if len(felrader) > 0 {
+		visa := felrader
+		if len(visa) > 10 {
+			visa = visa[:10]
+		}
+		varning = fmt.Sprintf("%d rader i filen kunde inte tolkas och jämfördes inte (rad %s",
+			len(felrader), strings.Trim(fmt.Sprint(visa), "[]"))
+		if len(felrader) > len(visa) {
+			varning += " …"
+		}
+		varning += ")."
 	}
 
 	bankfirstdate := firstdate
@@ -538,7 +528,7 @@ func printAvstämning(w http.ResponseWriter, db *sql.DB, kontonamn string, filty
 
 	dbtrans := getTransactionsInDateRange(db, kontonamn, firstdate.Format("2006-01-02"), lastdate.Format("2006-01-02"))
 
-	avst := matchaUtdrag(records, dbtrans, kontonamn, filtyp)
+	avst := matchaUtdrag(rader, dbtrans, kontonamn, filtyp)
 
 	var bankheader []string
 	var bankrader []ItemDataArr
@@ -553,12 +543,10 @@ func printAvstämning(w http.ResponseWriter, db *sql.DB, kontonamn string, filty
 			for colnr, data := range rad {
 				var item ItemData
 				if filtyp == "eurocardxls" && colnr < 2 {
-					days, err := strconv.Atoi(data)
-					if err != nil {
-						log.Println(err, getCurrentFuncName())
-						return
+					// Excel-datum som dagnummer; annat visas som det är.
+					if days, err := strconv.Atoi(strings.TrimSpace(data)); err == nil {
+						data = ExcelDay(days)
 					}
-					data = ExcelDay(days)
 				}
 				if radnrInAvst {
 					switch klassning {
@@ -630,16 +618,16 @@ func printAvstämning(w http.ResponseWriter, db *sql.DB, kontonamn string, filty
 		DBName:     currentDatabase,
 		StartDate:  bankfirstdate.Format("2006-01-02"),
 		EndDate:    banklastdate.Format("2006-01-02"),
+		Varning:    varning,
 		BankHeader: bankheader,
 		BankRader:  bankrader,
 		DBHeader:   dbheader,
 		DBRader:    dbrader,
 	}
-	err = avstamningTemplates.ExecuteTemplate(w, "avstamning", data)
-	if err != nil {
+	if err := avstamningTemplates.ExecuteTemplate(w, "avstamning", data); err != nil {
 		log.Println("While serving HTTP acccomp2: ", err, getCurrentFuncName())
 	}
-
+	return nil
 }
 
 type OptionData struct {
@@ -656,30 +644,44 @@ type Acccomp1Data struct {
 var acccompFileTypes = []string{"morrowcsv", "swedbcsv", "resursxlsx", "revolutcsv", "eurocardxls", "okq8csv", "lunarcsv"}
 
 func compareaccount(w http.ResponseWriter, req *http.Request) {
-	file, fileMetaData, _ := req.FormFile("uploadfile")
-	if file != nil {
-		defer func(file multipart.File) {
-			_ = file.Close()
-		}(file)
+	if db == nil {
+		writeMessage(w, "Ingen databas är öppen.")
+		return
 	}
 
 	var kontonamn = ""
 	var filtyp = ""
+	var file multipart.File
 
-	err := req.ParseMultipartForm(32 << 20) // buffer 32MB
-	if err != nil {
+	// Formuläret för att välja konto och fil skickas som multipart; sidan
+	// öppnas med en vanlig förfrågan utan formulär.
+	err := req.ParseMultipartForm(8 << 20) // större filer buffras på disk
+	if err != nil && !errors.Is(err, http.ErrNotMultipart) {
 		log.Println("compareacc parseerr:", err, getCurrentFuncName())
-	} else if req.FormValue("kontonamn") != "" {
+		writeMessage(w, "Kan inte stämma av: "+formErrorText(err))
+		return
+	}
+	if req.MultipartForm != nil {
+		defer func() { _ = req.MultipartForm.RemoveAll() }()
+	}
+	if req.FormValue("kontonamn") != "" {
 		c := newFormCheck(req)
 		kontonamn = c.RequiredText("kontonamn", "Konto", maxLenKonto)
 		filtyp = c.OneOf("filtyp", "Filtyp", acccompFileTypes...)
 		if kontonamn != "" && !slices.Contains(getAccNames(), kontonamn) {
 			c.fail("Kontot '%s' finns inte", kontonamn)
 		}
-		if file == nil {
+		f, fileMetaData, ferr := req.FormFile("uploadfile")
+		switch {
+		case ferr != nil:
 			c.fail("Ingen fil vald")
-		} else {
-			log.Println("Uploaded filename:", fileMetaData.Filename)
+		case fileMetaData.Size == 0:
+			_ = f.Close()
+			c.fail("Filen är tom")
+		default:
+			file = f
+			defer func() { _ = file.Close() }()
+			log.Println("Uploaded filename:", fileMetaData.Filename, "size:", fileMetaData.Size)
 		}
 		if err := c.Err(); err != nil {
 			writeMessage(w, "Kan inte stämma av: "+err.Error()+".")
@@ -690,7 +692,10 @@ func compareaccount(w http.ResponseWriter, req *http.Request) {
 	if len(kontonamn) > 0 {
 		log.Println("Valt kontonamn: ", kontonamn, " filtyp: ", filtyp)
 
-		printAvstämning(w, db, kontonamn, filtyp, file)
+		if err := printAvstämning(w, db, kontonamn, filtyp, file); err != nil {
+			log.Println("compareacc:", err, getCurrentFuncName())
+			writeMessage(w, "Kan inte stämma av: "+err.Error()+".")
+		}
 	} else {
 		kontonamnlista := getAccNames()
 		var konton []OptionData

@@ -301,6 +301,7 @@ func restapi(w http.ResponseWriter, req *http.Request) {
 	if req.URL.String() == "/r/main/accounts" {
 		printSummaryTable(w, db)
 	} else {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = fmt.Fprintf(w, "Rest API not implemented yet.\n")
 		_, _ = fmt.Fprintf(w, "%s", "Requested URL "+req.URL.String()+"\n")
 	}
@@ -464,10 +465,13 @@ func checkpwd(w http.ResponseWriter, req *http.Request) {
 	if nopwDb == nil {
 		renderMain(w, "message", MessageData{Text: "Ingen databas."})
 	} else {
+		if !parseFormOrFail(w, req) {
+			return
+		}
 		pwd := getdbpw(nopwDb)
 		formpwd := req.FormValue("pwd")
-		//log.Println("jmf %s %s", pwd, formpwd)
-		if pwd == formpwd {
+		// Lösenordet rymmer maxLenLosenord tecken, så ett längre är alltid fel.
+		if checkText(formpwd, maxLenLosenord) == nil && pwd == formpwd {
 			aktiveraDB(nopwDb)
 			showsummary(w)
 		} else {
@@ -485,20 +489,23 @@ func opendb(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	filename := sanitizeFilename(req.FormValue("fname"))
-	if err := checkText(filename, maxLenFilnamn); err != nil {
+	filename := strings.TrimSpace(sanitizeFilename(req.FormValue("fname")))
+	lower := strings.ToLower(filename)
+	if checkText(filename, maxLenFilnamn) != nil ||
+		!(strings.HasSuffix(lower, ".mdb") && len(lower) > len(".mdb")) &&
+			!(strings.HasSuffix(lower, ".db") && len(lower) > len(".db")) {
 		renderMain(w, "message", MessageData{Text: "Felaktigt filnamn: ", Filnamn: filename, Back: true})
 		return
 	}
+	if _, err := os.Stat(filename); err != nil {
+		renderMain(w, "message", MessageData{Text: "Filen finns inte: ", Filnamn: filename, Back: true})
+		return
+	}
 
-	if strings.HasSuffix(strings.ToLower(filename), ".mdb") {
+	if strings.HasSuffix(lower, ".mdb") {
 		nopwDb = openJetDB(filename, false)
 	} else {
-		if strings.HasSuffix(strings.ToLower(filename), ".db") {
-			nopwDb = openSqlite(filename)
-		} else {
-			renderMain(w, "message", MessageData{Text: "Felaktigt filnamn: ", Filnamn: filename, Back: true})
-		}
+		nopwDb = openSqlite(filename)
 	}
 
 	if nopwDb == nil {

@@ -272,13 +272,15 @@ func registreraFormulär(req *http.Request, db *sql.DB) ([]FastTillfälle, map[s
 	for i := 0; i < n; i++ {
 		rad := strconv.Itoa(i)
 		f := FastTillfälle{Nr: i}
-		f.Lopnr = c.Lopnr("l" + rad)
-		f.Schemalagt = req.FormValue("s" + rad)
-		f.Val = c.OneOf("v"+rad, "Rad "+strconv.Itoa(i+1)+": Åtgärd", valRegistrera, valHoppa, valVänta)
+		etikett := "Rad " + strconv.Itoa(i+1) + ": "
+		f.Lopnr = c.Int("l"+rad, etikett+"Löpnr", 0, 1<<31-1, true, -1)
+		// Schemalagt är datumet som visades. Det kan vara ett trasigt datum från
+		// databasen (raden visas då med Fel) och tolkas när tillfället registreras.
+		f.Schemalagt = c.RequiredText("s"+rad, etikett+"Schemalagt datum", maxLenDatum)
+		f.Val = c.OneOf("v"+rad, etikett+"Åtgärd", valRegistrera, valHoppa, valVänta)
 		f.RegDatum, f.Belopp, f.Text = req.FormValue("d"+rad), req.FormValue("b"+rad), req.FormValue("t"+rad)
 		efter[f.nyckel()] = f
 		if f.Val == valRegistrera {
-			etikett := "Rad " + strconv.Itoa(i+1) + ": "
 			datum := c.Date("d"+rad, etikett+"Datum", true)
 			belopp, _ := c.Amount("b"+rad, etikett+"Belopp", true)
 			text := c.Text("t"+rad, etikett+"Text", maxLenText)
